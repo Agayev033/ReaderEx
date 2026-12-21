@@ -17,7 +17,7 @@ on:
           - debug
           - release
       run_tests:
-        description: 'Run Robolectric unit tests before assembling APK'
+        description: 'Run Robolectric unit tests'
         required: true
         default: true
         type: boolean
@@ -45,26 +45,65 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK platform and accept licenses
+      - name: Locate Android SDK and install API 37
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          SDK_PLATFORM=$(sdkmanager --list 2>/dev/null | grep -oE 'platforms;android-37(\.[0-9]+)?' | sort -u | head -n 1 || true)
-          if [ -n "${SDK_PLATFORM}" ]; then
-            echo "Installing ${SDK_PLATFORM}"
-            sdkmanager "${SDK_PLATFORM}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          mkdir -p "${SDK_ROOT}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+
+          # Locate sdkmanager without relying on deprecated third-party setup actions.
+          SDKMANAGER=""
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          elif [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
           else
-            echo "android-37 platform not yet listed in sdkmanager; Gradle will attempt automatic download."
+            FOUND="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+            if [ -n "${FOUND}" ]; then
+              SDKMANAGER="${FOUND}"
+            fi
           fi
-          BUILD_TOOLS=$(sdkmanager --list 2>/dev/null | grep -oE 'build-tools;37\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)
-          if [ -n "${BUILD_TOOLS}" ]; then
-            echo "Installing ${BUILD_TOOLS}"
-            sdkmanager "${BUILD_TOOLS}"
+
+          if [ -z "${SDKMANAGER}" ]; then
+            echo "Installing Android command-line tools..."
+            TMP_ZIP="${RUNNER_TEMP}/cmdline-tools.zip"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "${TMP_ZIP}"
+            mkdir -p "${SDK_ROOT}/cmdline-tools"
+            unzip -q "${TMP_ZIP}" -d "${SDK_ROOT}/cmdline-tools"
+            rm -rf "${SDK_ROOT}/cmdline-tools/latest"
+            mv "${SDK_ROOT}/cmdline-tools/cmdline-tools" "${SDK_ROOT}/cmdline-tools/latest"
+            rm -f "${TMP_ZIP}"
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
           fi
+
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+
+          # Accept licenses safely without pipefail aborting on yes's SIGPIPE (141).
+          set +o pipefail
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platform-tools" || true
+
+          # Prefer exact Android 37.0 platform & build-tools, with fallback lookup.
+          if ! "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-37.0" "build-tools;37.0.0"; then
+            echo "Exact android-37.0 install failed; searching available 37 packages..."
+            SDK_PLATFORM="$("${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --list --channel=1 2>/dev/null | grep -oE 'platforms;android-37(\.[0-9]+)?' | sort -u | tail -n 1 || true)"
+            BUILD_TOOLS="$("${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --list --channel=1 2>/dev/null | grep -oE 'build-tools;37\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)"
+            if [ -n "${SDK_PLATFORM}" ]; then
+              "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "${SDK_PLATFORM}"
+            fi
+            if [ -n "${BUILD_TOOLS}" ]; then
+              "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "${BUILD_TOOLS}"
+            fi
+          fi
+
+          echo "Installed platforms:"
+          ls -la "${SDK_ROOT}/platforms" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -72,44 +111,52 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
-      - name: Prepare debug keystore (never modifies existing keystore)
+      - name: Prepare debug keystore
         shell: bash
         run: |
           set -euo pipefail
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               echo "Decoding debug.keystore from debug.keystore.base64"
-              tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
-            else
-              echo "Generating fresh debug.keystore for CI build"
-              keytool -genkeypair \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+              if tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore && \
+                 keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+                echo "Verified decoded debug.keystore."
+              else
+                echo "Decoded keystore invalid; generating fresh CI debug.keystore."
+                rm -f debug.keystore
+              fi
             fi
           fi
-
-      - name: Run unit tests (Robolectric)
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -Dorg.gradle.workers.max=2
 
-      - name: Generate Debug APK SHA-256 checksum
-        id: debug_apk
+      - name: Verify Debug APK and generate SHA-256
         shell: bash
         run: |
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           test -f "${APK_PATH}"
           sha256sum "${APK_PATH}" > "${APK_PATH}.sha256"
-          echo "apk_path=${APK_PATH}" >> "${GITHUB_OUTPUT}"
+          HASH="$(cut -d' ' -f1 "${APK_PATH}.sha256")"
+          SIZE="$(du -h "${APK_PATH}" | cut -f1)"
+          {
+            echo "### Open Reader Debug APK Ready"
+            echo "- Artifact: \`open-reader-debug-apk\`"
+            echo "- Size: \`${SIZE}\`"
+            echo "- SHA-256: \`${HASH}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
           ls -lh "${APK_PATH}"
 
       - name: Upload Debug APK artifact
@@ -117,10 +164,14 @@ jobs:
         with:
           name: open-reader-debug-apk
           path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/debug/*.sha256
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Run Robolectric unit tests
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
+        run: ./gradlew :app:testDebugUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -Dorg.gradle.workers.max=2
 
       - name: Build Signed Release APK (when secrets are configured)
         id: release_apk
@@ -133,13 +184,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${RELEASE_KEYSTORE_BASE64}" ] || [ -z "${STORE_PASSWORD}" ] || [ -z "${KEY_PASSWORD}" ]; then
-            echo "::notice::Release keystore secrets (RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not configured. Skipping signed release APK; download open-reader-debug-apk instead."
+            echo "::notice::Release keystore secrets are not set. Skipping signed release APK; download open-reader-debug-apk instead."
             echo "built=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           KEYSTORE_FILE="${RUNNER_TEMP}/my-upload-key.jks"
           printf '%s' "${RELEASE_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > "${KEYSTORE_FILE}"
-          KEYSTORE_PATH="${KEYSTORE_FILE}" ./gradlew :app:assembleRelease --no-daemon
+          KEYSTORE_PATH="${KEYSTORE_FILE}" ./gradlew :app:assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -Dorg.gradle.workers.max=2
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -f "${APK_PATH}"
           sha256sum "${APK_PATH}" > "${APK_PATH}.sha256"
@@ -157,8 +208,8 @@ jobs:
         with:
           name: open-reader-release-apk
           path: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/release/*.sha256
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/app-release.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
