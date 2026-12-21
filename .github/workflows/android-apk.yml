@@ -1,0 +1,184 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'APK build type (release requires keystore secrets)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      run_tests:
+        description: 'Run Robolectric unit tests before assembling APK'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Compile Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platform and accept licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          SDK_PLATFORM=$(sdkmanager --list 2>/dev/null | grep -oE 'platforms;android-37(\.[0-9]+)?' | sort -u | head -n 1 || true)
+          if [ -n "${SDK_PLATFORM}" ]; then
+            echo "Installing ${SDK_PLATFORM}"
+            sdkmanager "${SDK_PLATFORM}"
+          else
+            echo "android-37 platform not yet listed in sdkmanager; Gradle will attempt automatic download."
+          fi
+          BUILD_TOOLS=$(sdkmanager --list 2>/dev/null | grep -oE 'build-tools;37\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)
+          if [ -n "${BUILD_TOOLS}" ]; then
+            echo "Installing ${BUILD_TOOLS}"
+            sdkmanager "${BUILD_TOOLS}"
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Prepare debug keystore (never modifies existing keystore)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              echo "Decoding debug.keystore from debug.keystore.base64"
+              tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
+            else
+              echo "Generating fresh debug.keystore for CI build"
+              keytool -genkeypair \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Run unit tests (Robolectric)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Generate Debug APK SHA-256 checksum
+        id: debug_apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "${APK_PATH}"
+          sha256sum "${APK_PATH}" > "${APK_PATH}.sha256"
+          echo "apk_path=${APK_PATH}" >> "${GITHUB_OUTPUT}"
+          ls -lh "${APK_PATH}"
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-reader-debug-apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Signed Release APK (when secrets are configured)
+        id: release_apk
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_type == 'release') || startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_KEYSTORE_BASE64}" ] || [ -z "${STORE_PASSWORD}" ] || [ -z "${KEY_PASSWORD}" ]; then
+            echo "::notice::Release keystore secrets (RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not configured. Skipping signed release APK; download open-reader-debug-apk instead."
+            echo "built=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          KEYSTORE_FILE="${RUNNER_TEMP}/my-upload-key.jks"
+          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > "${KEYSTORE_FILE}"
+          KEYSTORE_PATH="${KEYSTORE_FILE}" ./gradlew :app:assembleRelease --no-daemon
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          test -f "${APK_PATH}"
+          sha256sum "${APK_PATH}" > "${APK_PATH}.sha256"
+          echo "built=true" >> "${GITHUB_OUTPUT}"
+          ls -lh "${APK_PATH}"
+
+      - name: Clean up temporary release keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/my-upload-key.jks"
+
+      - name: Upload Signed Release APK artifact
+        if: ${{ steps.release_apk.outputs.built == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-reader-release-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Attach APKs to GitHub Release
+    needs: build-apk
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Create GitHub Release and upload APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/**/*.apk
+            dist/**/*.sha256

@@ -1,18 +1,31 @@
 # INSTALLATION.md
 
-> **Status:** Pre-Phase-1. No release binaries exist yet.
+> **Status:** Android app compiles and passes 27/27 Robolectric unit tests. Rust workspace crates are authored under `/crates/*` and await external `cargo` verification.
 
-## Current Workspace
-This repository currently contains Phase 0 architecture documentation and the starter Android Gradle/Compose template (`com.example`).
+## Build & Download APK Directly From GitHub Actions
 
-## Prerequisites for Phase 1 Development
-Once Phase 0 architecture (`DECISIONS.md`) is approved, set up a development environment with:
+This repository includes `.github/workflows/android-apk.yml` so you can compile and download an installable Android APK directly from GitHub without installing Android Studio locally.
 
-- **Git** (clone/fork `https://github.com/readest/readest` preserving history and `LICENSE`)
-- **Rust** via `rustup` (`stable`, plus `rustfmt` and `clippy`)
-- **Node.js + pnpm** (for `foliate-js` and any Tauri/Web frontend tooling)
-- **Android Builds (Tier 1):** Android SDK, Android NDK (`arm64-v8a`), `cmake`, Java 17/21
-- **Windows / Linux Builds (Tier 1):** C/C++ build toolchain, `cmake`, optional Vulkan SDK (`glslc`/`shaderc`) for GPU-accelerated `llama.cpp`
-- **macOS / iOS Builds (Tier 2):** Xcode, Apple Developer toolchain, `aarch64-apple-ios` / `aarch64-apple-darwin` Rust targets
+### Option 1: Instant Debug APK (No Secrets Required)
+1. Push this repository to GitHub.
+2. Open your repository's **Actions** tab.
+3. Select **Build Android APK** → click **Run workflow** (leave `build_type` as `debug`).
+4. When the run finishes, scroll to **Artifacts** and download **`open-reader-debug-apk`** (contains `app-debug.apk` and `app-debug.apk.sha256`).
+5. Unzip and install `app-debug.apk` on your Android device.
 
-Exact build and packaging commands will be added here as soon as Phase 1 Cargo manifests and verified CI scripts are committed.
+> **Note:** On a fresh GitHub run, the workflow automatically decodes `debug.keystore.base64` into `debug.keystore` (if present) or generates a temporary CI debug keystore so `./gradlew :app:assembleDebug` works out of the box.
+
+### Option 2: Signed Release APK (Optional)
+To build a signed release APK (`app-release.apk`) via GitHub Actions:
+1. Create an upload keystore locally with `keytool` (using alias `upload` to match `app/build.gradle.kts`).
+2. Add three Repository Secrets under **Settings → Secrets and variables → Actions**:
+   - `RELEASE_KEYSTORE_BASE64` — base64-encoded contents of your `.jks` file (`base64 -w 0 my-upload-key.jks`)
+   - `STORE_PASSWORD` — keystore password
+   - `KEY_PASSWORD` — key password
+3. Either run **Build Android APK** manually with `build_type = release`, or push a version tag (e.g., `git tag v0.1.0 && git push origin v0.1.0`).
+4. Tagged builds (`v*`) automatically create a GitHub Release and attach the compiled `.apk` and `.sha256` checksum files.
+
+## Local Build Prerequisites
+- **Android Build:** JDK 21 (or JDK 17+), Android SDK Platform 37, `./gradlew :app:assembleDebug`, `./gradlew :app:testDebugUnitTest`
+- **Rust Core Workspace (Tier 1):** `rustup` (`stable`, `rustfmt`, `clippy`) → `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` (also wired in `.github/workflows/ci.yml`)
+- **Future Native Desktop/iOS Targets:** Android NDK (`arm64-v8a`) + `cmake`, optional Vulkan SDK (`glslc`/`shaderc`) for GPU-accelerated `llama.cpp`, and Xcode for macOS/iOS.

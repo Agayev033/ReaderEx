@@ -44,6 +44,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - Added live search bar to the **Notes** tab in `VocabularyScreen` filtering by quote, note, book title, and style.
 - Upgraded `TtsManager` and `ReaderScreen` TTS bar with `skipPrevious()`, `skipNext()`, sentence counter, `setLanguageTag(...)` with missing-voice notices, and **translated-mode narration** (reads the active translated chapter in its target language when in Translated view).
 - Added `OpenReaderVocabAndTtsTest` (Robolectric): TSV/JSON round-trip & sanitization, SM-2 preservation, bad-format rejection, and `TtsManager.splitSentences` (27/27 total tests passing).
+- Added `.github/workflows/android-apk.yml` (GitHub Actions APK compiler): runs Robolectric tests, installs Android SDK 37, decodes/generates `debug.keystore`, compiles downloadable `open-reader-debug-apk` (+ `.sha256`), supports optional signed `release` APK via repository secrets, and attaches APKs to GitHub Releases on `v*` tags. Updated `INSTALLATION.md`.
 
 ### Fixed
 - Eliminated leading whitespace before `<?xml version="1.0" encoding="UTF-8"?>` in `TranslatedEpubExporter`'s generated `content.opf`, `nav.xhtml`, and chapter XHTML files caught by `EpubParser` round-trip testing.
