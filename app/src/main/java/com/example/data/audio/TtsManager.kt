@@ -1,6 +1,7 @@
 package com.example.data.audio
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -10,12 +11,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
+data class TtsSegment(
+  val text: String,
+  val languageTag: String? = null,
+)
+
 data class TtsUiState(
   val isReady: Boolean = false,
   val isPlaying: Boolean = false,
+  val isBilingual: Boolean = false,
   val currentSentenceIndex: Int = 0,
   val totalSentences: Int = 0,
   val activeSentence: String = "",
+  val activeWordStart: Int = -1,
+  val activeWordEnd: Int = -1,
   val rate: Float = 1.0f,
   val pitch: Float = 1.0f,
   val languageTag: String = "",
@@ -25,7 +34,7 @@ data class TtsUiState(
 
 /**
  * Real Android TextToSpeech controller with sentence queue, skip controls, language switching,
- * speed/pitch controls, and sleep timer.
+ * bilingual alternating narration, word-range highlighting (API 26+), speed/pitch, and sleep timer.
  */
 class TtsManager(context: Context) {
   companion object {
@@ -34,11 +43,28 @@ class TtsManager(context: Context) {
         .split(Regex("(?<=[.!?\\n])\\s+"))
         .map { it.trim() }
         .filter { it.length >= 2 }
+
+    fun buildBilingualSegments(
+      originalText: String,
+      translatedText: String,
+      origLangTag: String?,
+      transLangTag: String?,
+    ): List<TtsSegment> {
+      val origParas = originalText.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.length >= 2 }
+      val transParas = translatedText.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.length >= 2 }
+      val maxLen = maxOf(origParas.size, transParas.size)
+      val out = mutableListOf<TtsSegment>()
+      for (i in 0 until maxLen) {
+        origParas.getOrNull(i)?.let { out.add(TtsSegment(it, origLangTag)) }
+        transParas.getOrNull(i)?.let { out.add(TtsSegment(it, transLangTag)) }
+      }
+      return out
+    }
   }
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private var tts: TextToSpeech? = null
-  private var sentences: List<String> = emptyList()
+  private var segments: List<TtsSegment> = emptyList()
   private var sleepRunnable: Runnable? = null
 
   private val _state = MutableStateFlow(TtsUiState())
@@ -56,8 +82,8 @@ class TtsManager(context: Context) {
             mainHandler.post {
               if (_state.value.isPlaying) {
                 val next = _state.value.currentSentenceIndex + 1
-                if (next < sentences.size) {
-                  speakSentenceAt(next)
+                if (next < segments.size) {
+                  speakSegmentAt(next)
                 } else {
                   stop()
                 }
@@ -67,6 +93,15 @@ class TtsManager(context: Context) {
           @Deprecated("Deprecated in Java")
           override fun onError(utteranceId: String?) {
             mainHandler.post { stop() }
+          }
+          override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+              mainHandler.post {
+                if (_state.value.isPlaying) {
+                  _state.value = _state.value.copy(activeWordStart = start, activeWordEnd = end)
+                }
+              }
+            }
           }
         })
         _state.value = _state.value.copy(isReady = true, languageTag = defaultLocale.toLanguageTag())
@@ -80,30 +115,53 @@ class TtsManager(context: Context) {
     if (!languageTag.isNullOrBlank()) {
       setLanguageTag(languageTag)
     }
-    sentences = splitSentences(fullText)
-    if (sentences.isEmpty()) return
-    val idx = fromIndex.coerceIn(0, sentences.lastIndex)
+    segments = splitSentences(fullText).map { TtsSegment(it, languageTag) }
+    if (segments.isEmpty()) return
+    val idx = fromIndex.coerceIn(0, segments.lastIndex)
     _state.value = _state.value.copy(
       isPlaying = true,
-      totalSentences = sentences.size,
+      isBilingual = false,
+      totalSentences = segments.size,
       currentSentenceIndex = idx,
-      activeSentence = sentences[idx],
+      activeSentence = segments[idx].text,
+      activeWordStart = -1,
+      activeWordEnd = -1,
     )
-    speakSentenceAt(idx)
+    speakSegmentAt(idx)
+  }
+
+  fun startBilingualReading(
+    originalText: String,
+    translatedText: String,
+    origLangTag: String? = null,
+    transLangTag: String? = null,
+  ) {
+    segments = buildBilingualSegments(originalText, translatedText, origLangTag, transLangTag)
+    if (segments.isEmpty()) return
+    _state.value = _state.value.copy(
+      isPlaying = true,
+      isBilingual = true,
+      totalSentences = segments.size,
+      currentSentenceIndex = 0,
+      activeSentence = segments[0].text,
+      activeWordStart = -1,
+      activeWordEnd = -1,
+    )
+    speakSegmentAt(0)
   }
 
   fun skipNext() {
-    if (sentences.isEmpty()) return
-    val next = (_state.value.currentSentenceIndex + 1).coerceAtMost(sentences.lastIndex)
+    if (segments.isEmpty()) return
+    val next = (_state.value.currentSentenceIndex + 1).coerceAtMost(segments.lastIndex)
     if (next != _state.value.currentSentenceIndex || !_state.value.isPlaying) {
-      speakSentenceAt(next)
+      speakSegmentAt(next)
     }
   }
 
   fun skipPrevious() {
-    if (sentences.isEmpty()) return
+    if (segments.isEmpty()) return
     val prev = (_state.value.currentSentenceIndex - 1).coerceAtLeast(0)
-    speakSentenceAt(prev)
+    speakSegmentAt(prev)
   }
 
   fun setLanguageTag(tag: String) {
@@ -126,17 +184,22 @@ class TtsManager(context: Context) {
     )
   }
 
-  private fun speakSentenceAt(index: Int) {
+  private fun speakSegmentAt(index: Int) {
     val engine = tts ?: return
-    val line = sentences.getOrNull(index) ?: return
+    val seg = segments.getOrNull(index) ?: return
+    if (!seg.languageTag.isNullOrBlank()) {
+      setLanguageTag(seg.languageTag)
+    }
     _state.value = _state.value.copy(
       isPlaying = true,
       currentSentenceIndex = index,
-      activeSentence = line,
+      activeSentence = seg.text,
+      activeWordStart = -1,
+      activeWordEnd = -1,
     )
     engine.setSpeechRate(_state.value.rate)
     engine.setPitch(_state.value.pitch)
-    engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "sent_$index")
+    engine.speak(seg.text, TextToSpeech.QUEUE_FLUSH, null, "sent_$index")
   }
 
   fun setRate(rate: Float) {
@@ -168,7 +231,13 @@ class TtsManager(context: Context) {
 
   fun stop() {
     tts?.stop()
-    _state.value = _state.value.copy(isPlaying = false, activeSentence = "")
+    _state.value = _state.value.copy(
+      isPlaying = false,
+      isBilingual = false,
+      activeSentence = "",
+      activeWordStart = -1,
+      activeWordEnd = -1,
+    )
   }
 
   fun shutdown() {

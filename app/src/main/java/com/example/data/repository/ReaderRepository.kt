@@ -503,6 +503,15 @@ class ReaderRepository(context: Context) {
     entries.size
   }
 
+  /**
+   * Imports a Yomitan / Yomichan `.zip` offline dictionary (`index.json` + `term_bank_*.json`).
+   */
+  suspend fun importDictionaryZip(zipFile: File, fallbackTitle: String): Int = withContext(Dispatchers.IO) {
+    val entries = com.example.data.reader.YomitanDictionaryParser.parseZip(zipFile, fallbackTitle)
+    if (entries.isNotEmpty()) db.dictionaryDao().insertAll(entries)
+    entries.size
+  }
+
   suspend fun clearDictionary() = db.dictionaryDao().clearAll()
 
   suspend fun inspectBackupJson(decryptedJson: String): com.example.data.reader.ExportManager.BackupPreview =

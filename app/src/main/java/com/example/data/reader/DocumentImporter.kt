@@ -81,7 +81,7 @@ class DocumentImporter(private val context: Context) {
     existingShaLookup: (String) -> BookEntity?,
   ): ImportResult {
     val format = when (formatHint.uppercase()) {
-      "EPUB", "PDF", "TXT", "MD", "HTML" -> formatHint.uppercase()
+      "EPUB", "PDF", "FB2", "CBZ", "TXT", "MD", "HTML" -> formatHint.uppercase()
       else -> detectFormat(displayName.substringAfterLast('.', "").lowercase(), "")
     }
     return importLocalFile(
@@ -140,6 +140,33 @@ class DocumentImporter(private val context: Context) {
             title = "PDF Document ($totalPages pages)",
             sanitizedHtml = "",
             plainText = "PDF document: $title ($totalPages pages). Use PDF view for page-by-page reading. Offline OCR is scheduled for Phase 7.",
+            wordCount = 0,
+          )
+        )
+      }
+      "FB2" -> {
+        val parsed = Fb2Parser.parse(destFile, fallbackTitle)
+        title = parsed.title
+        author = overrideAuthor ?: parsed.author
+        parsedChapters = parsed.chapters
+        totalPages = parsedChapters.size
+      }
+      "CBZ" -> {
+        val pages = runCatching { CbzParser.listPageEntries(destFile) }.getOrElse {
+          destFile.delete()
+          return ImportResult.Failure("Invalid CBZ comic archive: ${it.message}")
+        }
+        if (pages.isEmpty()) {
+          destFile.delete()
+          return ImportResult.Failure("CBZ archive contains no supported images (JPG/PNG/WebP/GIF).")
+        }
+        totalPages = pages.size
+        parsedChapters = listOf(
+          ParsedChapter(
+            spineIndex = 0,
+            title = "Comic ($totalPages pages)",
+            sanitizedHtml = "",
+            plainText = "CBZ comic archive: $title ($totalPages pages).",
             wordCount = 0,
           )
         )
@@ -239,6 +266,8 @@ class DocumentImporter(private val context: Context) {
   private fun detectFormat(ext: String, mime: String): String = when {
     ext == "epub" || mime.contains("epub") -> "EPUB"
     ext == "pdf" || mime.contains("pdf") -> "PDF"
+    ext == "fb2" || mime.contains("fictionbook") -> "FB2"
+    ext == "cbz" || mime.contains("comicbook+zip") -> "CBZ"
     ext == "html" || ext == "htm" || ext == "xhtml" || mime.contains("html") -> "HTML"
     ext == "md" || ext == "markdown" -> "MD"
     else -> "TXT"

@@ -241,7 +241,7 @@ fun VocabularyScreen(
               Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Offline Dictionary ($dictionaryCount entries)", style = MaterialTheme.typography.titleMedium)
                 Text(
-                  "Import TSV (word\\tdefinition[\\tphonetic]) or JSON array ([{\"word\":\"...\",\"definition\":\"...\"}]). Lookups run 100% offline.",
+                  "Import Yomitan / Yomichan .zip archives, TSV (word\\tdefinition[\\tphonetic]), or JSON arrays. Lookups run 100% offline.",
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

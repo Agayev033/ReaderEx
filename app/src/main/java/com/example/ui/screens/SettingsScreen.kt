@@ -48,8 +48,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.GgufInspection
+import com.example.data.ai.InstalledGgufModel
+import com.example.data.ai.ModelInstallProgress
 import com.example.data.db.AiProviderEntity
 import com.example.data.db.PrivacyAuditEntity
+import com.example.ui.components.LocalGgufInstallerCard
 import com.example.ui.components.StatusPill
 import com.example.ui.state.ReaderAppearance
 import com.example.ui.state.ReaderAppearanceStore
@@ -65,6 +68,10 @@ fun SettingsScreen(
   auditLogs: List<PrivacyAuditEntity>,
   ggufInspection: Pair<String, GgufInspection>?,
   deviceRamMb: Long = 8_192L,
+  installedModels: List<InstalledGgufModel> = emptyList(),
+  activeModelId: String? = null,
+  modelInstallProgress: ModelInstallProgress = ModelInstallProgress(),
+  availableStorageBytes: Long = 0L,
   onToggleDarkTheme: () -> Unit,
   onUpdateAppearance: ((ReaderAppearance) -> ReaderAppearance) -> Unit = {},
   onExportThemeJson: () -> Unit = {},
@@ -75,6 +82,11 @@ fun SettingsScreen(
   onExportEncryptedBackup: (String) -> Unit,
   onRestoreBackupClick: () -> Unit,
   onInspectGgufClick: () -> Unit,
+  onInstallGgufFileClick: () -> Unit = {},
+  onDownloadGgufUrl: (url: String, displayName: String, expectedSha256: String) -> Unit = { _, _, _ -> },
+  onCancelModelInstall: () -> Unit = {},
+  onSelectActiveModel: (String) -> Unit = {},
+  onDeleteInstalledModel: (InstalledGgufModel) -> Unit = {},
   onClearPrivacyLogs: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -252,6 +264,21 @@ fun SettingsScreen(
           }
         }
       }
+    }
+
+    // Local GGUF Model Installer & Manager
+    item {
+      LocalGgufInstallerCard(
+        installedModels = installedModels,
+        activeModelId = activeModelId,
+        progress = modelInstallProgress,
+        availableStorageBytes = availableStorageBytes,
+        onInstallLocalFileClick = onInstallGgufFileClick,
+        onDownloadUrl = onDownloadGgufUrl,
+        onCancelInstall = onCancelModelInstall,
+        onSelectActiveModel = onSelectActiveModel,
+        onDeleteModel = onDeleteInstalledModel,
+      )
     }
 
     // Local GGUF Model Compatibility Inspector

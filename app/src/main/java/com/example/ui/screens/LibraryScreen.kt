@@ -105,7 +105,7 @@ fun LibraryScreen(
   val filters = remember(customShelves) {
     val base = listOf("All", "Favorites", "Finished")
     val shelfChips = customShelves.filterNot { it.equals("General", ignoreCase = true) }.map { "Shelf: $it" }
-    base + shelfChips + listOf("EPUB", "PDF", "TXT", "MD", "HTML")
+    base + shelfChips + listOf("EPUB", "PDF", "FB2", "CBZ", "TXT", "MD", "HTML")
   }
   val continueReadingBook = remember(books, searchQuery, selectedFilter) {
     if (searchQuery.isBlank() && selectedFilter == "All" && books.size > 1) {
@@ -424,7 +424,7 @@ private fun EmptyLibraryView(
     Text("Your quiet reading sanctuary", style = MaterialTheme.typography.headlineMedium)
     Spacer(Modifier.height(8.dp))
     Text(
-      "Import EPUB, PDF, TXT, Markdown, or HTML books directly from your device. Everything stays offline and encrypted.",
+      "Import EPUB, PDF, FB2, CBZ, TXT, Markdown, or HTML books directly from your device. Everything stays offline and encrypted.",
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -540,7 +540,7 @@ private fun BookRowCard(
         ) {
           val locLabel = when {
             book.isFinished -> "Finished"
-            book.format == "PDF" -> "Page ${book.currentPage + 1}/${book.totalPages}"
+            book.format == "PDF" || book.format == "CBZ" -> "Page ${book.currentPage + 1}/${book.totalPages}"
             else -> "Ch ${book.currentChapter + 1}/${book.totalChapters}"
           }
           Surface(

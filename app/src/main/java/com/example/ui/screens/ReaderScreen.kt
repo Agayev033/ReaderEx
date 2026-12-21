@@ -71,6 +71,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -81,9 +84,13 @@ import com.example.data.db.BookEntity
 import com.example.data.db.ChapterEntity
 import com.example.data.db.ChapterTranslationEntity
 import com.example.data.reader.BookTranslationChunker
+import com.example.data.reader.CbzParser
 import com.example.data.reader.PdfPageRenderer
 import com.example.ui.state.ReaderAppearance
 import com.example.ui.theme.ReaderThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 enum class ReadingDisplayMode(val label: String) {
   ORIGINAL("Original"),
@@ -112,6 +119,7 @@ fun ReaderScreen(
   onTranslateQuote: (String) -> Unit,
   onAskAiQuote: (String) -> Unit,
   onPlayTts: (text: String, languageTag: String?) -> Unit,
+  onPlayBilingualTts: (orig: String, trans: String, origLang: String?, transLang: String?) -> Unit = { _, _, _, _ -> },
   onSkipPrevTts: () -> Unit = {},
   onSkipNextTts: () -> Unit = {},
   onStopTts: () -> Unit,
@@ -142,6 +150,7 @@ fun ReaderScreen(
   var showSearchSheet by remember { mutableStateOf(false) }
   var showTtsBar by remember { mutableStateOf(false) }
   var displayMode by remember(book.id, initialDisplayMode) { mutableStateOf(initialDisplayMode) }
+  val isPageBased = book.format == "PDF" || book.format == "CBZ"
 
   val scopedTranslations = remember(chapterTranslations, preferredTranslationLang) {
     if (chapterTranslations.isEmpty()) emptyList()
@@ -193,7 +202,7 @@ fun ReaderScreen(
               overflow = TextOverflow.Ellipsis,
             )
             Text(
-              if (book.format == "PDF") "Page ${pdfPage + 1} of ${book.totalPages}"
+              if (isPageBased) "Page ${pdfPage + 1} of ${book.totalPages}"
               else currentChapter?.title ?: "Reading",
               style = MaterialTheme.typography.labelMedium,
               color = fg.copy(alpha = 0.72f),
@@ -201,7 +210,7 @@ fun ReaderScreen(
               overflow = TextOverflow.Ellipsis,
             )
           }
-          if (book.format != "PDF") {
+          if (!isPageBased) {
             if (scopedTranslations.isNotEmpty()) {
               IconButton(
                 onClick = {
@@ -227,8 +236,8 @@ fun ReaderScreen(
               Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.cd_tts_play), tint = fg)
             }
           }
-          val currentLocIdx = if (book.format == "PDF") pdfPage else chapterIdx
-          val currentLocTitle = if (book.format == "PDF") "Page ${pdfPage + 1}" else (currentChapter?.title ?: "Chapter ${chapterIdx + 1}")
+          val currentLocIdx = if (isPageBased) pdfPage else chapterIdx
+          val currentLocTitle = if (isPageBased) "Page ${pdfPage + 1}" else (currentChapter?.title ?: "Chapter ${chapterIdx + 1}")
           val existingBookmark = remember(annotations, currentLocIdx) {
             annotations.firstOrNull { it.style == "bookmark" && it.chapterIndex == currentLocIdx }
           }
@@ -245,7 +254,7 @@ fun ReaderScreen(
           IconButton(onClick = { showAnnotateSheet = true }, modifier = Modifier.testTag("reader_annotate_button")) {
             Icon(Icons.Outlined.BookmarkAdd, contentDescription = stringResource(R.string.cd_add_annotation), tint = fg)
           }
-          if (book.format != "PDF") {
+          if (!isPageBased) {
             IconButton(onClick = { showStyleSheet = true }, modifier = Modifier.testTag("reader_style_button")) {
               Icon(Icons.Outlined.TextFields, contentDescription = stringResource(R.string.cd_reader_settings), tint = fg)
             }
@@ -261,29 +270,49 @@ fun ReaderScreen(
 
     // Main Reading Viewport
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-      if (book.format == "PDF") {
-        PdfViewport(filePath = book.filePath, pageIndex = pdfPage)
-      } else if (currentChapter != null) {
-        SandboxedHtmlViewport(
+      when {
+        book.format == "PDF" -> PdfViewport(filePath = book.filePath, pageIndex = pdfPage)
+        book.format == "CBZ" -> CbzViewport(filePath = book.filePath, pageIndex = pdfPage)
+        currentChapter != null -> SandboxedHtmlViewport(
           chapter = currentChapter,
           translation = currentTranslation,
           displayMode = displayMode,
           appearance = appearance,
         )
-      } else {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           Text("No readable content loaded.", color = fg)
         }
       }
     }
 
     // Active TTS Control Bar
-    AnimatedVisibility(visible = showTtsBar && book.format != "PDF") {
+    AnimatedVisibility(visible = showTtsBar && !isPageBased) {
       Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 4.dp) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
           if (ttsState.activeSentence.isNotBlank()) {
+            val sentenceText = ttsState.activeSentence
+            val highlightColor = MaterialTheme.colorScheme.primaryContainer
+            val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+            val annotated = remember(sentenceText, ttsState.activeWordStart, ttsState.activeWordEnd, highlightColor, highlightFg) {
+              buildAnnotatedString {
+                append(sentenceText)
+                val ws = ttsState.activeWordStart
+                val we = ttsState.activeWordEnd
+                if (ws in 0 until we && we <= sentenceText.length) {
+                  addStyle(
+                    SpanStyle(
+                      background = highlightColor,
+                      color = highlightFg,
+                      fontWeight = FontWeight.SemiBold,
+                    ),
+                    start = ws,
+                    end = we,
+                  )
+                }
+              }
+            }
             Text(
-              ttsState.activeSentence,
+              text = annotated,
               style = MaterialTheme.typography.bodyMedium,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
@@ -322,19 +351,31 @@ fun ReaderScreen(
             } else {
               Button(
                 onClick = {
-                  val speakTranslated = displayMode == ReadingDisplayMode.TRANSLATED && currentTranslation != null
-                  val textToSpeak = if (speakTranslated) currentTranslation!!.translatedText else currentChapter?.plainText
-                  val langTag = if (speakTranslated) currentTranslation?.targetLang else null
-                  if (!textToSpeak.isNullOrBlank()) {
-                    onPlayTts(textToSpeak, langTag)
+                  when {
+                    displayMode == ReadingDisplayMode.BILINGUAL && currentTranslation != null && currentChapter != null -> {
+                      onPlayBilingualTts(
+                        currentChapter.plainText,
+                        currentTranslation.translatedText,
+                        currentTranslation.sourceLang,
+                        currentTranslation.targetLang,
+                      )
+                    }
+                    displayMode == ReadingDisplayMode.TRANSLATED && currentTranslation != null -> {
+                      onPlayTts(currentTranslation.translatedText, currentTranslation.targetLang)
+                    }
+                    else -> {
+                      currentChapter?.plainText?.takeIf { it.isNotBlank() }?.let { onPlayTts(it, null) }
+                    }
                   }
                 },
                 modifier = Modifier.testTag("tts_start_button"),
               ) {
                 Text(
-                  if (displayMode == ReadingDisplayMode.TRANSLATED && currentTranslation != null) {
-                    "Read ${currentTranslation.targetLang.uppercase()}"
-                  } else "Read Aloud"
+                  when {
+                    displayMode == ReadingDisplayMode.BILINGUAL && currentTranslation != null -> "Read Bilingual"
+                    displayMode == ReadingDisplayMode.TRANSLATED && currentTranslation != null -> "Read ${currentTranslation.targetLang.uppercase()}"
+                    else -> "Read Aloud"
+                  }
                 )
               }
             }
@@ -364,12 +405,12 @@ fun ReaderScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          val canPrev = if (book.format == "PDF") pdfPage > 0 else chapterIdx > 0
-          val canNext = if (book.format == "PDF") pdfPage + 1 < book.totalPages else chapterIdx + 1 < chapters.size
+          val canPrev = if (isPageBased) pdfPage > 0 else chapterIdx > 0
+          val canNext = if (isPageBased) pdfPage + 1 < book.totalPages else chapterIdx + 1 < chapters.size
           IconButton(
             enabled = canPrev,
             onClick = {
-              if (book.format == "PDF") {
+              if (isPageBased) {
                 pdfPage -= 1
                 onChangePdfPage(pdfPage)
               } else {
@@ -382,7 +423,7 @@ fun ReaderScreen(
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous", tint = if (canPrev) fg else fg.copy(alpha = 0.3f))
           }
           Text(
-            text = if (book.format == "PDF") "Page ${pdfPage + 1} / ${book.totalPages}"
+            text = if (isPageBased) "Page ${pdfPage + 1} / ${book.totalPages}"
             else "Chapter ${chapterIdx + 1} / ${chapters.size.coerceAtLeast(1)}  •  ${annotations.size} notes",
             style = MaterialTheme.typography.labelSmall,
             color = fg.copy(alpha = 0.8f),
@@ -390,7 +431,7 @@ fun ReaderScreen(
           IconButton(
             enabled = canNext,
             onClick = {
-              if (book.format == "PDF") {
+              if (isPageBased) {
                 pdfPage += 1
                 onChangePdfPage(pdfPage)
               } else {
@@ -412,7 +453,7 @@ fun ReaderScreen(
       Text("Contents & Annotations", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
       Spacer(Modifier.height(10.dp))
       LazyColumn(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(340.dp)) {
-        if (book.format == "PDF") {
+        if (isPageBased) {
           items((0 until book.totalPages).toList()) { p ->
             Text(
               "Page ${p + 1}",
@@ -526,6 +567,17 @@ fun ReaderScreen(
             )
           }
         }
+        Text("Writing Mode", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf("LTR" to "Horizontal", "RTL" to "RTL", "VERTICAL" to "Vertical").forEach { (mode, label) ->
+            FilterChip(
+              selected = appearance.writingMode == mode,
+              onClick = { onUpdateAppearance { it.copy(writingMode = mode) } },
+              label = { Text(label) },
+              modifier = Modifier.testTag("reader_writing_${mode.lowercase()}"),
+            )
+          }
+        }
         if (scopedTranslations.isNotEmpty()) {
           Text("Language View", style = MaterialTheme.typography.labelLarge)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -579,8 +631,8 @@ fun ReaderScreen(
         Button(
           onClick = {
             if (quote.isNotBlank()) {
-              val chIdx = if (book.format == "PDF") pdfPage else chapterIdx
-              val chTitle = if (book.format == "PDF") "Page ${pdfPage + 1}" else (currentChapter?.title ?: "Chapter")
+              val chIdx = if (isPageBased) pdfPage else chapterIdx
+              val chTitle = if (isPageBased) "Page ${pdfPage + 1}" else (currentChapter?.title ?: "Chapter")
               onAddAnnotation(chIdx, chTitle, quote, note, color, style)
               showAnnotateSheet = false
             }
@@ -665,8 +717,24 @@ private fun SandboxedHtmlViewport(
   displayMode: ReadingDisplayMode,
   appearance: ReaderAppearance,
 ) {
-  val theme = appearance.themeMode
-  val paginatedCss = if (appearance.paginatedMode) {
+  val isVertical = appearance.writingMode == "VERTICAL"
+  val isRtl = appearance.writingMode == "RTL"
+  val htmlDir = if (isRtl) " dir=\"rtl\"" else ""
+  val writingCss = when {
+    isVertical -> """
+      body {
+        writing-mode: vertical-rl;
+        text-orientation: mixed;
+        height: 82vh;
+        max-width: none;
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+    """.trimIndent()
+    isRtl -> "body { direction: rtl; }"
+    else -> ""
+  }
+  val paginatedCss = if (appearance.paginatedMode && !isVertical) {
     """
     body {
       height: 82vh;
@@ -691,7 +759,7 @@ private fun SandboxedHtmlViewport(
   val htmlDoc = remember(chapter.id, translation?.id, displayMode, appearance) {
     """
     <!doctype html>
-    <html>
+    <html$htmlDir>
     <head>
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
@@ -704,16 +772,19 @@ private fun SandboxedHtmlViewport(
           line-height: ${appearance.lineHeight};
           padding: 20px ${appearance.horizontalPaddingPx}px 64px ${appearance.horizontalPaddingPx}px;
           margin: 0;
-          max-width: ${if (appearance.paginatedMode) "none" else "720px"};
+          max-width: ${if (appearance.paginatedMode || isVertical) "none" else "720px"};
           margin-left: auto;
           margin-right: auto;
           word-wrap: break-word;
           overflow-wrap: break-word;
         }
         $paginatedCss
+        $writingCss
         h1, h2, h3 { line-height: 1.3; margin-top: 1.4em; margin-bottom: 0.6em; color: ${appearance.effectiveAccentHex}; }
         p { margin-top: 0; margin-bottom: 1.05em; text-align: start; }
-        blockquote { border-left: 3px solid ${appearance.effectiveAccentHex}; padding-left: 14px; margin-left: 0; opacity: 0.9; font-style: italic; }
+        ruby { ruby-align: center; }
+        rt { font-size: 0.56em; opacity: 0.8; line-height: 1; }
+        blockquote { border-inline-start: 3px solid ${appearance.effectiveAccentHex}; padding-inline-start: 14px; margin-inline-start: 0; opacity: 0.9; font-style: italic; }
       </style>
     </head>
     <body>
@@ -769,6 +840,38 @@ private fun PdfViewport(filePath: String, pageIndex: Int) {
     } else {
       Spacer(Modifier.height(48.dp))
       Text("Rendering PDF page ${pageIndex + 1}…", style = MaterialTheme.typography.bodyMedium)
+    }
+  }
+}
+
+@Composable
+private fun CbzViewport(filePath: String, pageIndex: Int) {
+  var bitmap by remember(filePath, pageIndex) { mutableStateOf<Bitmap?>(null) }
+  var failed by remember(filePath, pageIndex) { mutableStateOf(false) }
+  LaunchedEffect(filePath, pageIndex) {
+    failed = false
+    bitmap = withContext(Dispatchers.IO) {
+      CbzParser.decodePage(File(filePath), pageIndex)
+    }
+    if (bitmap == null) failed = true
+  }
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(8.dp),
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    val bmp = bitmap
+    when {
+      bmp != null -> Image(
+        bitmap = bmp.asImageBitmap(),
+        contentDescription = "Comic page ${pageIndex + 1}",
+        contentScale = ContentScale.FillWidth,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      failed -> Text("Could not decode comic page ${pageIndex + 1}.", style = MaterialTheme.typography.bodyMedium)
+      else -> Text("Loading comic page ${pageIndex + 1}…", style = MaterialTheme.typography.bodyMedium)
     }
   }
 }

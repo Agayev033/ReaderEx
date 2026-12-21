@@ -9,6 +9,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.GgufInspection
 import com.example.data.ai.GgufMetadataParser
+import com.example.data.ai.InstalledGgufModel
+import com.example.data.ai.LocalModelManager
+import com.example.data.ai.ModelInstallProgress
 import com.example.data.ai.RagPassage
 import com.example.data.ai.SpoilerMode
 import com.example.data.audio.TtsManager
@@ -63,6 +66,7 @@ data class ReaderAppearance(
   val lineHeight: Float = 1.65f,
   val horizontalPaddingPx: Int = 24,
   val fontFamilyCss: String = "Georgia, serif",
+  val writingMode: String = "LTR",
   val paginatedMode: Boolean = false,
   val useCustomColors: Boolean = false,
   val customBgHex: String = "#FBF7EF",
@@ -175,7 +179,20 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
   private val _preferredReaderLang = MutableStateFlow<String?>(null)
   val preferredReaderLang: StateFlow<String?> = _preferredReaderLang.asStateFlow()
 
+  private val _installedModels = MutableStateFlow(LocalModelManager.loadInstalled(app))
+  val installedModels: StateFlow<List<InstalledGgufModel>> = _installedModels.asStateFlow()
+
+  private val _activeModelId = MutableStateFlow(LocalModelManager.loadActiveModelId(app))
+  val activeModelId: StateFlow<String?> = _activeModelId.asStateFlow()
+
+  private val _modelInstallProgress = MutableStateFlow(ModelInstallProgress())
+  val modelInstallProgress: StateFlow<ModelInstallProgress> = _modelInstallProgress.asStateFlow()
+
+  private val _availableStorageBytes = MutableStateFlow(LocalModelManager.availableStorageBytes(app))
+  val availableStorageBytes: StateFlow<Long> = _availableStorageBytes.asStateFlow()
+
   private var fullBookJob: Job? = null
+  private var modelInstallJob: Job? = null
 
   val deviceRamMb: Long by lazy {
     val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -227,7 +244,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
   val translateBookTranslations: StateFlow<List<ChapterTranslationEntity>> =
     kotlinx.coroutines.flow.combine(_translateSelectedBookId, _translateTargetLang, books) { bookId, lang, allBooks ->
-      val resolvedId = bookId ?: allBooks.firstOrNull { it.format != "PDF" }?.id
+      val resolvedId = bookId ?: allBooks.firstOrNull { it.format != "PDF" && it.format != "CBZ" }?.id
       resolvedId to lang
     }.flatMapLatest { (bookId, lang) ->
       if (bookId == null) flowOf(emptyList())
@@ -923,13 +940,27 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
           ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Dictionary"
-        val text = app.contentResolver.openInputStream(uri)?.use { it.bufferedReader(Charsets.UTF_8).readText() }
-          ?: error("Could not read file")
-        val count = repository.importDictionaryRaw(text, name)
+        val mime = app.contentResolver.getType(uri).orEmpty()
+        val isZip = name.lowercase().endsWith(".zip") || mime.contains("zip", ignoreCase = true)
+        val count = if (isZip) {
+          val temp = File.createTempFile("yomitan_", ".zip", app.cacheDir)
+          try {
+            app.contentResolver.openInputStream(uri)?.use { input ->
+              temp.outputStream().use { out -> input.copyTo(out) }
+            } ?: error("Could not read dictionary archive")
+            repository.importDictionaryZip(temp, name.substringBeforeLast('.'))
+          } finally {
+            temp.delete()
+          }
+        } else {
+          val text = app.contentResolver.openInputStream(uri)?.use { it.bufferedReader(Charsets.UTF_8).readText() }
+            ?: error("Could not read file")
+          repository.importDictionaryRaw(text, name)
+        }
         name to count
       }.fold(
         onSuccess = { (name, count) ->
-          _bannerMessage.value = if (count > 0) "Imported $count entries from $name." else "No valid entries found in $name (use TSV or JSON)."
+          _bannerMessage.value = if (count > 0) "Imported $count entries from $name." else "No valid entries found in $name (use Yomitan .zip, TSV, or JSON)."
         },
         onFailure = { err ->
           _bannerMessage.value = "Dictionary import failed: ${err.message}"
@@ -981,6 +1012,98 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
+  fun installGgufFromUri(uri: Uri) {
+    if (_modelInstallProgress.value.isActive) return
+    modelInstallJob = viewModelScope.launch {
+      _modelInstallProgress.value = ModelInstallProgress(isActive = true, label = "Installing local .gguf…")
+      val app = getApplication<Application>()
+      val res = LocalModelManager.installFromUri(app, uri, deviceRamMb) { done, total ->
+        _modelInstallProgress.value = _modelInstallProgress.value.copy(bytesProcessed = done, totalBytes = total)
+      }
+      _availableStorageBytes.value = LocalModelManager.availableStorageBytes(app)
+      res.fold(
+        onSuccess = { model ->
+          _installedModels.value = LocalModelManager.loadInstalled(app)
+          _activeModelId.value = LocalModelManager.loadActiveModelId(app)
+          _modelInstallProgress.value = ModelInstallProgress()
+          _bannerMessage.value = "Installed \"${model.displayName}\" (${LocalModelManager.formatBytes(model.sizeBytes)})."
+        },
+        onFailure = { err ->
+          if (err is CancellationException) {
+            _modelInstallProgress.value = ModelInstallProgress()
+            _bannerMessage.value = "Model install cancelled."
+          } else {
+            _modelInstallProgress.value = ModelInstallProgress(error = err.message ?: "Install failed.")
+          }
+        },
+      )
+    }
+  }
+
+  fun downloadGgufFromUrl(url: String, displayName: String, expectedSha256: String) {
+    if (_modelInstallProgress.value.isActive) return
+    modelInstallJob = viewModelScope.launch {
+      val label = displayName.ifBlank { "Downloading .gguf…" }
+      _modelInstallProgress.value = ModelInstallProgress(
+        isActive = true,
+        label = label,
+        isNetworkDownload = true,
+      )
+      val app = getApplication<Application>()
+      val res = LocalModelManager.downloadFromHttpsUrl(
+        context = app,
+        rawUrl = url,
+        displayName = displayName,
+        deviceRamMb = deviceRamMb,
+        expectedSha256 = expectedSha256.ifBlank { null },
+      ) { done, total ->
+        _modelInstallProgress.value = _modelInstallProgress.value.copy(bytesProcessed = done, totalBytes = total)
+      }
+      _availableStorageBytes.value = LocalModelManager.availableStorageBytes(app)
+      res.fold(
+        onSuccess = { model ->
+          repository.logNetworkEvent("gguf_installer", "GGUF HTTPS Download", false, "model_download", model.displayName, model.sizeBytes, "OK")
+          _installedModels.value = LocalModelManager.loadInstalled(app)
+          _activeModelId.value = LocalModelManager.loadActiveModelId(app)
+          _modelInstallProgress.value = ModelInstallProgress()
+          _bannerMessage.value = "Downloaded & verified \"${model.displayName}\"."
+        },
+        onFailure = { err ->
+          if (err is CancellationException) {
+            repository.logNetworkEvent("gguf_installer", "GGUF HTTPS Download", false, "model_download", label, _modelInstallProgress.value.bytesProcessed, "CANCELLED")
+            _modelInstallProgress.value = ModelInstallProgress()
+            _bannerMessage.value = "Download paused — partial file kept for resume."
+          } else {
+            repository.logNetworkEvent("gguf_installer", "GGUF HTTPS Download", false, "model_download", label, _modelInstallProgress.value.bytesProcessed, "ERROR")
+            _modelInstallProgress.value = ModelInstallProgress(error = err.message ?: "Download failed.")
+          }
+        },
+      )
+    }
+  }
+
+  fun cancelModelInstall() {
+    modelInstallJob?.cancel()
+    modelInstallJob = null
+  }
+
+  fun selectActiveModel(modelId: String) {
+    val app = getApplication<Application>()
+    LocalModelManager.setActiveModelId(app, modelId)
+    _activeModelId.value = modelId
+  }
+
+  fun deleteInstalledModel(model: InstalledGgufModel) {
+    viewModelScope.launch {
+      val app = getApplication<Application>()
+      LocalModelManager.deleteModel(app, model.id)
+      _installedModels.value = LocalModelManager.loadInstalled(app)
+      _activeModelId.value = LocalModelManager.loadActiveModelId(app)
+      _availableStorageBytes.value = LocalModelManager.availableStorageBytes(app)
+      _bannerMessage.value = "Deleted \"${model.displayName}\"."
+    }
+  }
+
   fun sendQuoteToTranslator(text: String) {
     _translatorPrefill.value = text
     closeBook()
@@ -1000,6 +1123,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
   override fun onCleared() {
     super.onCleared()
     fullBookJob?.cancel()
+    modelInstallJob?.cancel()
     ttsManager.shutdown()
   }
 }

@@ -73,13 +73,13 @@ fun BookTranslatorPanel(
   onClearTranslations: (BookEntity) -> Unit,
 ) {
   var glossaryText by remember { mutableStateOf("") }
-  val textBooks = books.filter { it.format != "PDF" }
+  val textBooks = books.filter { it.format != "PDF" && it.format != "CBZ" }
   val activeBook = textBooks.firstOrNull { it.id == selectedBookId } ?: textBooks.firstOrNull()
   val isThisJobRunning = jobState.isRunning && jobState.bookId == activeBook?.id
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(
-      "Translate an entire EPUB, TXT, MD, or HTML book chapter by chapter. Each chapter is saved locally so you can pause, resume, read bilingual/translated, or export.",
+      "Translate an entire EPUB, FB2, TXT, MD, or HTML book chapter by chapter. Each chapter is saved locally so you can pause, resume, read bilingual/translated, or export.",
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

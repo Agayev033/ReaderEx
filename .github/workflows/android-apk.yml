@@ -152,8 +152,8 @@ jobs:
           HASH="$(cut -d' ' -f1 "${APK_PATH}.sha256")"
           SIZE="$(du -h "${APK_PATH}" | cut -f1)"
           {
-            echo "### Open Reader Debug APK Ready"
-            echo "- Artifact: \`open-reader-debug-apk\`"
+            echo "### ReaderEX Debug APK Ready"
+            echo "- Artifact: \`readerex-debug-apk\`"
             echo "- Size: \`${SIZE}\`"
             echo "- SHA-256: \`${HASH}\`"
           } >> "${GITHUB_STEP_SUMMARY}"
@@ -162,7 +162,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: open-reader-debug-apk
+          name: readerex-debug-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/app-debug.apk.sha256
@@ -184,7 +184,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${RELEASE_KEYSTORE_BASE64}" ] || [ -z "${STORE_PASSWORD}" ] || [ -z "${KEY_PASSWORD}" ]; then
-            echo "::notice::Release keystore secrets are not set. Skipping signed release APK; download open-reader-debug-apk instead."
+            echo "::notice::Release keystore secrets are not set. Skipping signed release APK; download readerex-debug-apk instead."
             echo "built=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
@@ -206,7 +206,7 @@ jobs:
         if: ${{ steps.release_apk.outputs.built == 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: open-reader-release-apk
+          name: readerex-release-apk
           path: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/app-release.apk.sha256

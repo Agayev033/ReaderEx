@@ -1,5 +1,5 @@
 {
-  "name": "Open Reader",
+  "name": "ReaderEX",
   "description": "Offline-first, privacy-respecting AI reading ecosystem with EPUB/PDF/TXT reader, annotations, SM-2 vocabulary, translation, multi-provider AI & OpenCode, TTS, and privacy dashboard.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

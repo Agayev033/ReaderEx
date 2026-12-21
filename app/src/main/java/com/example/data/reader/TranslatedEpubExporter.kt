@@ -10,7 +10,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Generates standards-compliant EPUB 3 archives from translated chapters so users can
- * read translated books in any EPUB reader or re-import them back into Open Reader.
+ * read translated books in any EPUB reader or re-import them back into ReaderEX.
  */
 object TranslatedEpubExporter {
   private const val MIMETYPE_CONTENT = "application/epub+zip"

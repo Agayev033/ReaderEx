@@ -20,11 +20,18 @@ object ReaderAppearanceStore {
   private const val KEY_CUSTOM_BG = "custom_bg_hex"
   private const val KEY_CUSTOM_FG = "custom_fg_hex"
   private const val KEY_CUSTOM_ACCENT = "custom_accent_hex"
+  private const val KEY_WRITING_MODE = "writing_mode"
   private const val KEY_APP_DARK_OVERRIDE = "app_dark_override" // -1=system, 0=light, 1=dark
 
   private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
 
   fun isValidHexColor(hex: String): Boolean = HEX_COLOR_REGEX.matches(hex.trim())
+
+  fun sanitizeWritingMode(raw: String?): String = when (raw?.trim()?.uppercase()) {
+    "RTL" -> "RTL"
+    "VERTICAL" -> "VERTICAL"
+    else -> "LTR"
+  }
 
   fun loadAppearance(context: Context): ReaderAppearance {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -47,6 +54,7 @@ object ReaderAppearanceStore {
       customBgHex = bg,
       customFgHex = fg,
       customAccentHex = accent,
+      writingMode = sanitizeWritingMode(prefs.getString(KEY_WRITING_MODE, "LTR")),
     )
   }
 
@@ -63,6 +71,7 @@ object ReaderAppearanceStore {
       .putString(KEY_CUSTOM_BG, appearance.customBgHex.takeIf(::isValidHexColor) ?: "#FBF7EF")
       .putString(KEY_CUSTOM_FG, appearance.customFgHex.takeIf(::isValidHexColor) ?: "#1E1C18")
       .putString(KEY_CUSTOM_ACCENT, appearance.customAccentHex.takeIf(::isValidHexColor) ?: "#1E4D45")
+      .putString(KEY_WRITING_MODE, sanitizeWritingMode(appearance.writingMode))
       .apply()
   }
 
@@ -99,6 +108,7 @@ object ReaderAppearanceStore {
     put("customBgHex", appearance.customBgHex)
     put("customFgHex", appearance.customFgHex)
     put("customAccentHex", appearance.customAccentHex)
+    put("writingMode", sanitizeWritingMode(appearance.writingMode))
   }.toString(2)
 
   fun importThemeJson(jsonText: String): Result<ReaderAppearance> = runCatching {
@@ -125,6 +135,7 @@ object ReaderAppearanceStore {
       customBgHex = bg.uppercase(),
       customFgHex = fg.uppercase(),
       customAccentHex = accent.uppercase(),
+      writingMode = sanitizeWritingMode(obj.optString("writingMode", "LTR")),
     )
   }
 

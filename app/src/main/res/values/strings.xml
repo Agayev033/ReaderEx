@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Open Reader</string>
+    <string name="app_name">ReaderEX</string>
     <string name="nav_library">Library</string>
     <string name="nav_translator">Translate</string>
     <string name="nav_ai_studio">AI Studio</string>

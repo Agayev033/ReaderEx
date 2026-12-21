@@ -152,6 +152,10 @@ private fun OpenReaderApp(
   val bookTranslationJobState by viewModel.bookTranslationJobState.collectAsStateWithLifecycle()
   val initialReaderDisplayMode by viewModel.initialReaderDisplayMode.collectAsStateWithLifecycle()
   val preferredReaderLang by viewModel.preferredReaderLang.collectAsStateWithLifecycle()
+  val installedModels by viewModel.installedModels.collectAsStateWithLifecycle()
+  val activeModelId by viewModel.activeModelId.collectAsStateWithLifecycle()
+  val modelInstallProgress by viewModel.modelInstallProgress.collectAsStateWithLifecycle()
+  val availableStorageBytes by viewModel.availableStorageBytes.collectAsStateWithLifecycle()
 
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
@@ -252,6 +256,12 @@ private fun OpenReaderApp(
     contract = ActivityResultContracts.OpenDocument()
   ) { uri ->
     if (uri != null) viewModel.inspectGgufUri(uri)
+  }
+
+  val installGgufLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri != null) viewModel.installGgufFromUri(uri)
   }
 
   val importVocabLauncher = rememberLauncherForActivityResult(
@@ -373,6 +383,9 @@ private fun OpenReaderApp(
       onTranslateQuote = { quote -> viewModel.sendQuoteToTranslator(quote) },
       onAskAiQuote = { quote -> viewModel.sendQuoteToAiStudio(quote, activeBook.id) },
       onPlayTts = { text, langTag -> viewModel.ttsManager.startReading(text, languageTag = langTag) },
+      onPlayBilingualTts = { orig, trans, origLang, transLang ->
+        viewModel.ttsManager.startBilingualReading(orig, trans, origLang, transLang)
+      },
       onSkipPrevTts = { viewModel.ttsManager.skipPrevious() },
       onSkipNextTts = { viewModel.ttsManager.skipNext() },
       onStopTts = { viewModel.ttsManager.stop() },
@@ -443,7 +456,17 @@ private fun OpenReaderApp(
               books = books,
               onImportClick = {
                 importBookLauncher.launch(
-                  arrayOf("application/epub+zip", "application/pdf", "text/plain", "text/html", "text/markdown", "*/*")
+                  arrayOf(
+                    "application/epub+zip",
+                    "application/pdf",
+                    "application/x-fictionbook+xml",
+                    "application/vnd.comicbook+zip",
+                    "application/zip",
+                    "text/plain",
+                    "text/html",
+                    "text/markdown",
+                    "*/*",
+                  )
                 )
               },
               onLoadSampleClick = { viewModel.loadPublicDomainSample() },
@@ -528,7 +551,7 @@ private fun OpenReaderApp(
               onDeleteAnnotation = { viewModel.deleteAnnotation(it) },
               onDictionaryQueryChange = { viewModel.updateDictionaryQuery(it) },
               onImportDictionaryClick = {
-                importDictionaryLauncher.launch(arrayOf("text/tab-separated-values", "text/plain", "application/json", "*/*"))
+                importDictionaryLauncher.launch(arrayOf("application/zip", "text/tab-separated-values", "text/plain", "application/json", "*/*"))
               },
               onClearDictionary = { viewModel.clearDictionary() },
               onExportVocab = { fmt ->
@@ -554,6 +577,10 @@ private fun OpenReaderApp(
               auditLogs = privacyAudit,
               ggufInspection = ggufInspection,
               deviceRamMb = viewModel.deviceRamMb,
+              installedModels = installedModels,
+              activeModelId = activeModelId,
+              modelInstallProgress = modelInstallProgress,
+              availableStorageBytes = availableStorageBytes,
               onToggleDarkTheme = { viewModel.toggleAppDarkTheme(isDarkTheme) },
               onUpdateAppearance = { viewModel.updateAppearance(it) },
               onExportThemeJson = {
@@ -588,6 +615,15 @@ private fun OpenReaderApp(
               onInspectGgufClick = {
                 inspectGgufLauncher.launch(arrayOf("*/*"))
               },
+              onInstallGgufFileClick = {
+                installGgufLauncher.launch(arrayOf("*/*"))
+              },
+              onDownloadGgufUrl = { url, name, sha ->
+                viewModel.downloadGgufFromUrl(url, name, sha)
+              },
+              onCancelModelInstall = { viewModel.cancelModelInstall() },
+              onSelectActiveModel = { viewModel.selectActiveModel(it) },
+              onDeleteInstalledModel = { viewModel.deleteInstalledModel(it) },
               onClearPrivacyLogs = { viewModel.clearPrivacyLogs() },
             )
           }

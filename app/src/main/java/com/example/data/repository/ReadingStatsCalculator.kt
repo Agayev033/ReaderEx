@@ -46,7 +46,7 @@ object ReadingStatsCalculator {
 
   fun bookProgressFraction(book: BookEntity): Float {
     if (book.isFinished) return 1f
-    val raw = if (book.format.equals("PDF", ignoreCase = true)) {
+    val raw = if (book.format.equals("PDF", ignoreCase = true) || book.format.equals("CBZ", ignoreCase = true)) {
       if (book.totalPages > 1) (book.currentPage + 1).toFloat() / book.totalPages.toFloat() else 1f
     } else {
       if (book.totalChapters > 1) (book.currentChapter + 1).toFloat() / book.totalChapters.toFloat() else 1f

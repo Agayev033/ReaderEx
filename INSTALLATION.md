@@ -10,7 +10,7 @@ This repository includes `.github/workflows/android-apk.yml` so you can compile 
 1. Push this repository to GitHub.
 2. Open your repository's **Actions** tab.
 3. Select **Build Android APK** → click **Run workflow** (leave `build_type` as `debug`).
-4. When the run finishes, scroll to **Artifacts** and download **`open-reader-debug-apk`** (contains `app-debug.apk` and `app-debug.apk.sha256`).
+4. When the run finishes, scroll to **Artifacts** and download **`readerex-debug-apk`** (contains `app-debug.apk` and `app-debug.apk.sha256`).
 5. Unzip and install `app-debug.apk` on your Android device.
 
 > **Note:** On a fresh GitHub run, the workflow automatically decodes `debug.keystore.base64` into `debug.keystore` (if present) or generates a temporary CI debug keystore so `./gradlew :app:assembleDebug` works out of the box.

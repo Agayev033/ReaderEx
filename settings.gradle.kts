@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Open Reader"
+rootProject.name = "ReaderEX"
 
 include(":app")

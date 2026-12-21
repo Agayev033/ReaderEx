@@ -19,7 +19,7 @@
 - [ ] Initialize Git repository (or fork/clone `https://github.com/readest/readest` preserving git history, copyright headers, and `LICENSE`).
 - [ ] Provision Rust toolchain (`rustup`, `rustc`, `cargo`, `clippy`, `rustfmt`) and Android NDK (`arm64-v8a` target) + `cmake`.
 - [ ] Run local line-by-line audit of `readest/readest` `Cargo.toml`, `package.json`, `LICENSE`, `tauri.conf.json`, `src-tauri/src/*`, and `packages/foliate-js` to replace web-sourced Phase 0 findings with verified commit-pinned facts.
-- [ ] Confirm final brand name, permanent package identifier, and maintainer identity (currently provisional `Open Reader` / `com.aistudio.openreader.vqmkzr`).
+- [x] Set app brand name to `ReaderEX` (package ID `com.aistudio.openreader.vqmkzr` kept unchanged for update compatibility; maintainer identity still TBD).
 
 ## Phase 1–6 Delivered Foundations (2026-12-21)
 - [x] Create root Cargo workspace (`/Cargo.toml`) + CI workflow (`.github/workflows/ci.yml`). *(Pending external `cargo` verification.)*
@@ -28,4 +28,13 @@
 - [x] Implement Android adaptive UI (Library with Continue Reading hero, dynamic shelves/tags/sorting, `BookMetadataDialog` & OPDS 1.2 catalog browser; Reader with margins/paginated columns/quick bookmark toggle/**Original / Translated / Bilingual** view scoped by target language + custom `#RRGGBB` colors + **translated-mode TTS with prev/next sentence skip**; Translator **Quick Text / Full Book** tabs with glossary hint & `.EPUB` export; AI Studio prefills; Knowledge hub with Flashcards + **Anki `.TSV`/`.JSON` deck I/O**, Dictionary, and **searchable Notes**; Statistics with streaks, WPM, labeled 7-day chart & per-book ETA; Settings with **Reader Theme Editor** & JSON import/export + Privacy Dashboard).
 - [x] Implement `AiNetworkClient` + `ConsentDialog` (including full-book chapter count & byte payload gate) + `LocalRagEngine` + `TtsManager` (language switching, skip prev/next) + `ExportManager` (AES-256-GCM backup create/preview/restore) + `GgufMetadataParser` + `RecommendedGgufCatalog` (with **Hyoukan** `llama.cpp` + Vulkan refs) + hardened HTTPS-only `OpdsClient`.
 - [x] Add `network_security_config.xml` permitting loopback HTTP (`127.0.0.1`/`localhost`) exclusively for local inference servers while keeping remote cleartext disabled.
-- [x] Verify Robolectric core, DAO, migration (1→2→3), SM-2, backup preview, OPDS, chunker/export, EPUB 3 round-trip export, theme store persistence/JSON validation, stats streak/WPM/ETA, book metadata updates, vocab TSV/JSON I/O, TTS sentence splitting, and GGUF catalog tests (27/27 passing) and clean Android compilation.
+- [x] Verify Robolectric core, DAO, migration (1→2→3), SM-2, backup preview, OPDS, FB2, CBZ, Yomitan ZIP dictionary, ruby XSS sanitizer, writingMode persistence/JSON, chunker/export, EPUB 3 round-trip export, theme store persistence/JSON validation, stats streak/WPM/ETA, book metadata updates, vocab TSV/JSON I/O, TTS sentence & bilingual segment splitting, GGUF catalog & local installer tests (38/38 passing) and clean Android compilation.
+- [x] Add Android **FB2** (`Fb2Parser`) & **CBZ** (`CbzParser` + `CbzViewport`) support, **Reader Writing Modes** (`LTR`/`RTL`/`VERTICAL`) with `<ruby>/<rt>` furigana CSS, **Yomitan / Yomichan `.zip`** offline dictionary importer (`YomitanDictionaryParser`), and **bilingual dual-language alternating TTS** + API 26+ word-range highlighting.
+- [x] Add **Local GGUF Model Installer** (`LocalModelManager` + `LocalGgufInstallerCard`) for app-private `.gguf` install from device storage or resumable HTTPS URL download with SSRF checks, free-space check, GGUF header validation, optional SHA-256 verification, active selection, and deletion.
+
+## Remaining External / Native Roadmap (Requires External Toolchains or Credentials)
+- [ ] Compile Rust workspace (`cargo test --workspace`) and wire UniFFI bindings into Android (requires `rustc`/`cargo` + NDK).
+- [ ] Embed native `llama.cpp` + Vulkan on-device inference runtime (requires Android NDK, CMake, Vulkan SDK).
+- [ ] Add offline OCR for scanned PDFs/images and desktop/iOS platform builds.
+- [ ] Add cloud OAuth sync (Google Drive/WebDAV/S3) once user OAuth credentials are configured.
+- [ ] Run `.github/workflows/android-apk.yml` on GitHub Actions and test APK interactively on a real Android device/emulator.
