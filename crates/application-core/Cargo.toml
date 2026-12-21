@@ -1,0 +1,15 @@
+[package]
+name = "application-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+database-core = { path = "../database-core" }
+platform-core = { path = "../platform-core" }
+security-core = { path = "../security-core" }
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

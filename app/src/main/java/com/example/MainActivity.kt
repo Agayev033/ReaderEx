@@ -1,0 +1,598 @@
+package com.example
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.LocalLibrary
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.ConsentDialog
+import com.example.ui.components.OpdsCatalogSheet
+import com.example.ui.screens.AiStudioScreen
+import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.ReaderScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StatsScreen
+import com.example.ui.screens.TranslatorScreen
+import com.example.ui.screens.VocabularyScreen
+import com.example.ui.state.AppSection
+import com.example.ui.state.ReaderViewModel
+import com.example.ui.theme.OpenReaderTheme
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+  private val viewModel: ReaderViewModel by viewModels()
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    handleIncomingFileIntent(intent)
+
+    setContent {
+      val darkOverride by viewModel.darkAppTheme.collectAsStateWithLifecycle()
+      val isDark = darkOverride ?: isSystemInDarkTheme()
+      OpenReaderTheme(darkTheme = isDark) {
+        OpenReaderApp(
+          viewModel = viewModel,
+          isDarkTheme = isDark,
+        )
+      }
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    handleIncomingFileIntent(intent)
+  }
+
+  private fun handleIncomingFileIntent(intent: Intent?) {
+    if (intent?.action == Intent.ACTION_VIEW) {
+      intent.data?.let { uri -> viewModel.importBookFromUri(uri) }
+    }
+  }
+}
+
+private data class NavItem(
+  val section: AppSection,
+  val selectedIcon: ImageVector,
+  val unselectedIcon: ImageVector,
+)
+
+private val navItems = listOf(
+  NavItem(AppSection.LIBRARY, Icons.Rounded.LocalLibrary, Icons.Outlined.LocalLibrary),
+  NavItem(AppSection.TRANSLATOR, Icons.Rounded.Translate, Icons.Outlined.Translate),
+  NavItem(AppSection.AI_STUDIO, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+  NavItem(AppSection.VOCABULARY, Icons.Rounded.School, Icons.Outlined.School),
+  NavItem(AppSection.STATS, Icons.Rounded.BarChart, Icons.Outlined.BarChart),
+  NavItem(AppSection.SETTINGS, Icons.Rounded.Settings, Icons.Outlined.Settings),
+)
+
+@Composable
+private fun OpenReaderApp(
+  viewModel: ReaderViewModel,
+  isDarkTheme: Boolean,
+) {
+  val section by viewModel.section.collectAsStateWithLifecycle()
+  val books by viewModel.books.collectAsStateWithLifecycle()
+  val activeBookId by viewModel.activeBookId.collectAsStateWithLifecycle()
+  val activeChapters by viewModel.activeChapters.collectAsStateWithLifecycle()
+  val activeAnnotations by viewModel.activeBookAnnotations.collectAsStateWithLifecycle()
+  val allAnnotations by viewModel.allAnnotations.collectAsStateWithLifecycle()
+  val vocab by viewModel.vocab.collectAsStateWithLifecycle()
+  val providers by viewModel.providers.collectAsStateWithLifecycle()
+  val translationResult by viewModel.translationResult.collectAsStateWithLifecycle()
+  val translationHistory by viewModel.translationHistory.collectAsStateWithLifecycle()
+  val aiSelectedBookId by viewModel.aiSelectedBookId.collectAsStateWithLifecycle()
+  val spoilerMode by viewModel.spoilerMode.collectAsStateWithLifecycle()
+  val aiMessages by viewModel.aiChatMessages.collectAsStateWithLifecycle()
+  val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
+  val aiError by viewModel.aiError.collectAsStateWithLifecycle()
+  val privacyAudit by viewModel.privacyAudit.collectAsStateWithLifecycle()
+  val sessions by viewModel.readingSessions.collectAsStateWithLifecycle()
+  val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+  val ttsState by viewModel.ttsState.collectAsStateWithLifecycle()
+  val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
+  val pendingConsent by viewModel.pendingConsent.collectAsStateWithLifecycle()
+  val dictionaryCount by viewModel.dictionaryCount.collectAsStateWithLifecycle()
+  val dictionaryQuery by viewModel.dictionaryQuery.collectAsStateWithLifecycle()
+  val dictionaryResults by viewModel.dictionaryResults.collectAsStateWithLifecycle()
+  val ggufInspection by viewModel.ggufInspection.collectAsStateWithLifecycle()
+  val translatorPrefill by viewModel.translatorPrefill.collectAsStateWithLifecycle()
+  val aiPrefill by viewModel.aiPrefill.collectAsStateWithLifecycle()
+  val opdsState by viewModel.opdsState.collectAsStateWithLifecycle()
+  val pendingBackupRestore by viewModel.pendingBackupRestore.collectAsStateWithLifecycle()
+  val activeBookTranslations by viewModel.activeBookTranslations.collectAsStateWithLifecycle()
+  val translateBookTranslations by viewModel.translateBookTranslations.collectAsStateWithLifecycle()
+  val translateSelectedBookId by viewModel.translateSelectedBookId.collectAsStateWithLifecycle()
+  val bookTranslationJobState by viewModel.bookTranslationJobState.collectAsStateWithLifecycle()
+  val initialReaderDisplayMode by viewModel.initialReaderDisplayMode.collectAsStateWithLifecycle()
+  val preferredReaderLang by viewModel.preferredReaderLang.collectAsStateWithLifecycle()
+
+  val snackbarHostState = remember { SnackbarHostState() }
+  val scope = rememberCoroutineScope()
+  val context = androidx.compose.ui.platform.LocalContext.current
+
+  var pendingExportContent by remember { mutableStateOf<String?>(null) }
+  var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+  var pendingRestoreEnvelope by remember { mutableStateOf<String?>(null) }
+  var showOpdsSheet by remember { mutableStateOf(false) }
+
+  val importBookLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri != null) {
+      viewModel.importBookFromUri(uri)
+    }
+  }
+
+  val saveFileLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+  ) { uri ->
+    val content = pendingExportContent
+    pendingExportContent = null
+    if (uri != null && content != null) {
+      scope.launch {
+        runCatching {
+          context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+          }
+          snackbarHostState.showSnackbar("Saved file successfully.")
+        }.onFailure {
+          snackbarHostState.showSnackbar("Save failed: ${it.message}")
+        }
+      }
+    }
+  }
+
+  val saveEpubLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/epub+zip")
+  ) { uri ->
+    val bytes = pendingExportBytes
+    pendingExportBytes = null
+    if (uri != null && bytes != null) {
+      scope.launch {
+        runCatching {
+          context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(bytes)
+          }
+          snackbarHostState.showSnackbar("Saved translated EPUB successfully.")
+        }.onFailure {
+          snackbarHostState.showSnackbar("EPUB export failed: ${it.message}")
+        }
+      }
+    }
+  }
+
+  val importThemeLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri != null) {
+      scope.launch {
+        runCatching {
+          context.contentResolver.openInputStream(uri)?.use { it.bufferedReader(Charsets.UTF_8).readText() }
+            ?: error("Could not read theme file.")
+        }.onSuccess { text ->
+          viewModel.importThemeJson(text)
+        }.onFailure {
+          snackbarHostState.showSnackbar("Theme import failed: ${it.message}")
+        }
+      }
+    }
+  }
+
+  val restoreBackupLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri != null) {
+      scope.launch {
+        runCatching {
+          context.contentResolver.openInputStream(uri)?.use { it.bufferedReader(Charsets.UTF_8).readText() }
+            ?: error("Could not open backup file.")
+        }.onSuccess { envelope ->
+          pendingRestoreEnvelope = envelope
+        }.onFailure {
+          snackbarHostState.showSnackbar("Read failed: ${it.message}")
+        }
+      }
+    }
+  }
+
+  val importDictionaryLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri != null) viewModel.importDictionaryUri(uri)
+  }
+
+  val inspectGgufLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri != null) viewModel.inspectGgufUri(uri)
+  }
+
+  val importVocabLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri != null) viewModel.importVocabUri(uri)
+  }
+
+  pendingRestoreEnvelope?.let { envelope ->
+    var pass by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = { pendingRestoreEnvelope = null },
+      title = { Text("Decrypt & Restore Backup") },
+      text = {
+        androidx.compose.material3.OutlinedTextField(
+          value = pass,
+          onValueChange = { pass = it },
+          label = { Text("Backup passphrase") },
+          visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+          modifier = Modifier.testTag("restore_passphrase_input"),
+        )
+      },
+      confirmButton = {
+        androidx.compose.material3.Button(
+          enabled = pass.length >= 6,
+          onClick = {
+            viewModel.prepareBackupRestorePreview(envelope, pass)
+            pendingRestoreEnvelope = null
+          },
+          modifier = Modifier.testTag("confirm_restore_button"),
+        ) { Text("Preview Restore") }
+      },
+      dismissButton = {
+        androidx.compose.material3.TextButton(onClick = { pendingRestoreEnvelope = null }) { Text("Cancel") }
+      },
+    )
+  }
+
+  pendingBackupRestore?.let { pending ->
+    val p = pending.preview
+    val dateStr = remember(p.exportedAtMs) {
+      if (p.exportedAtMs > 0L) {
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+          .format(java.util.Date(p.exportedAtMs))
+      } else "Unknown date"
+    }
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = { viewModel.dismissBackupRestorePreview() },
+      title = { Text("Confirm Backup Merge") },
+      text = {
+        Text(
+          "Backup v${p.schemaVersion} ($dateStr)\n\n" +
+            "• Vocabulary cards to merge: ${p.totalVocab}\n" +
+            "• Annotations matching local books: ${p.matchingAnnotations} of ${p.totalAnnotations}\n" +
+            "• Books referenced: ${p.totalBooks} (${p.matchingBooks} already on device)\n\n" +
+            "Existing local books and files are never deleted."
+        )
+      },
+      confirmButton = {
+        androidx.compose.material3.Button(
+          onClick = { viewModel.confirmBackupRestore() },
+          modifier = Modifier.testTag("confirm_backup_merge_button"),
+        ) { Text("Merge Now") }
+      },
+      dismissButton = {
+        androidx.compose.material3.TextButton(
+          onClick = { viewModel.dismissBackupRestorePreview() },
+        ) { Text("Cancel") }
+      },
+    )
+  }
+
+  if (showOpdsSheet) {
+    OpdsCatalogSheet(
+      state = opdsState,
+      onDismiss = { showOpdsSheet = false },
+      onLoadFeed = { url -> viewModel.loadOpdsFeed(url) },
+      onDownloadEntry = { entry, link -> viewModel.downloadOpdsEntry(entry, link) },
+    )
+  }
+
+  LaunchedEffect(bannerMessage) {
+    bannerMessage?.let { msg ->
+      snackbarHostState.showSnackbar(msg)
+      viewModel.clearBanner()
+    }
+  }
+
+  pendingConsent?.let { req ->
+    ConsentDialog(
+      request = req,
+      onAllow = { viewModel.approveConsent() },
+      onCancel = { viewModel.dismissConsent() },
+    )
+  }
+
+  val activeBook = books.firstOrNull { it.id == activeBookId }
+  if (activeBook != null) {
+    ReaderScreen(
+      book = activeBook,
+      chapters = activeChapters,
+      chapterTranslations = activeBookTranslations,
+      initialDisplayMode = initialReaderDisplayMode,
+      preferredTranslationLang = preferredReaderLang,
+      annotations = activeAnnotations,
+      appearance = appearance,
+      ttsState = ttsState,
+      onBack = { viewModel.closeBook() },
+      onUpdateAppearance = { viewModel.updateAppearance(it) },
+      onChangeChapter = { ch -> viewModel.saveChapterPosition(activeBook.id, ch) },
+      onChangePdfPage = { pg -> viewModel.savePdfPage(activeBook.id, pg) },
+      onAddAnnotation = { chIdx, chTitle, quote, note, color, style ->
+        viewModel.addAnnotation(activeBook.id, chIdx, chTitle, quote, note, color, style)
+      },
+      onDeleteAnnotation = { id -> viewModel.deleteAnnotation(id) },
+      onToggleBookmark = { chIdx, chTitle, existingId ->
+        viewModel.toggleBookmark(activeBook.id, chIdx, chTitle, existingId)
+      },
+      onTranslateQuote = { quote -> viewModel.sendQuoteToTranslator(quote) },
+      onAskAiQuote = { quote -> viewModel.sendQuoteToAiStudio(quote, activeBook.id) },
+      onPlayTts = { text, langTag -> viewModel.ttsManager.startReading(text, languageTag = langTag) },
+      onSkipPrevTts = { viewModel.ttsManager.skipPrevious() },
+      onSkipNextTts = { viewModel.ttsManager.skipNext() },
+      onStopTts = { viewModel.ttsManager.stop() },
+      onSetTtsRate = { viewModel.ttsManager.setRate(it) },
+      onSetSleepTimer = { viewModel.ttsManager.setSleepTimer(it) },
+      onRecordReadingSeconds = { secs -> viewModel.recordReadingSeconds(activeBook.id, secs) },
+    )
+    return
+  }
+
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val useRail = maxWidth >= 600.dp
+
+    Scaffold(
+      contentWindowInsets = WindowInsets.safeDrawing,
+      snackbarHost = { SnackbarHost(snackbarHostState) },
+      bottomBar = {
+        if (!useRail) {
+          NavigationBar(windowInsets = WindowInsets.navigationBars) {
+            navItems.forEach { item ->
+              val selected = section == item.section
+              NavigationBarItem(
+                selected = selected,
+                onClick = { viewModel.selectSection(item.section) },
+                icon = {
+                  Icon(
+                    if (selected) item.selectedIcon else item.unselectedIcon,
+                    contentDescription = item.section.label,
+                  )
+                },
+                label = { Text(item.section.label) },
+                alwaysShowLabel = false,
+                modifier = Modifier.testTag("nav_${item.section.name.lowercase()}"),
+              )
+            }
+          }
+        }
+      },
+    ) { innerPadding ->
+      Row(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(innerPadding),
+      ) {
+        if (useRail) {
+          NavigationRail {
+            navItems.forEach { item ->
+              val selected = section == item.section
+              NavigationRailItem(
+                selected = selected,
+                onClick = { viewModel.selectSection(item.section) },
+                icon = {
+                  Icon(
+                    if (selected) item.selectedIcon else item.unselectedIcon,
+                    contentDescription = item.section.label,
+                  )
+                },
+                label = { Text(item.section.label) },
+                modifier = Modifier.testTag("rail_${item.section.name.lowercase()}"),
+              )
+            }
+          }
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+          when (section) {
+            AppSection.LIBRARY -> LibraryScreen(
+              books = books,
+              onImportClick = {
+                importBookLauncher.launch(
+                  arrayOf("application/epub+zip", "application/pdf", "text/plain", "text/html", "text/markdown", "*/*")
+                )
+              },
+              onLoadSampleClick = { viewModel.loadPublicDomainSample() },
+              onOpenCatalogClick = { showOpdsSheet = true },
+              onOpenBook = { viewModel.openBook(it) },
+              onToggleFavorite = { viewModel.toggleFavorite(it) },
+              onUpdateBook = { book, title, author, shelf, tags, finished, accent ->
+                viewModel.updateBookMetadata(book, title, author, shelf, tags, finished, accent)
+              },
+              onDeleteBook = { viewModel.deleteBook(it) },
+            )
+            AppSection.TRANSLATOR -> TranslatorScreen(
+              books = books,
+              selectedBookId = translateSelectedBookId,
+              chapterTranslations = translateBookTranslations,
+              bookJobState = bookTranslationJobState,
+              providers = providers,
+              result = translationResult,
+              history = translationHistory,
+              prefillText = translatorPrefill,
+              onPrefillConsumed = { viewModel.consumeTranslatorPrefill() },
+              onTargetLangChanged = { viewModel.setTranslateTargetLang(it) },
+              onSelectBook = { viewModel.selectTranslateBook(it) },
+              onTranslate = { txt, src, tgt, p -> viewModel.requestTranslation(txt, src, tgt, p) },
+              onStartTranslateBook = { book, src, tgt, p, glossary ->
+                viewModel.startFullBookTranslation(book, src, tgt, p, glossary)
+              },
+              onCancelTranslateBook = { viewModel.cancelFullBookTranslation() },
+              onReadTranslatedBook = { book, lang ->
+                viewModel.openBook(book.id, com.example.ui.screens.ReadingDisplayMode.TRANSLATED, preferredLang = lang)
+              },
+              onExportTranslatedEpub = { book, lang ->
+                scope.launch {
+                  viewModel.buildExportTranslatedEpubBytes(book, lang).fold(
+                    onSuccess = { bytes ->
+                      pendingExportBytes = bytes
+                      val slug = book.title.replace(Regex("[^a-zA-Z0-9]+"), "_").trim('_').lowercase().ifBlank { "book" }
+                      saveEpubLauncher.launch("${slug}_${lang}.epub")
+                    },
+                    onFailure = { err ->
+                      snackbarHostState.showSnackbar("EPUB export failed: ${err.message}")
+                    },
+                  )
+                }
+              },
+              onExportTranslatedBook = { book, lang, fmt ->
+                scope.launch {
+                  pendingExportContent = viewModel.buildExportTranslatedBook(book, lang, fmt)
+                  val slug = book.title.replace(Regex("[^a-zA-Z0-9]+"), "_").trim('_').lowercase().ifBlank { "book" }
+                  saveFileLauncher.launch("${slug}_${lang}.${fmt.lowercase()}")
+                }
+              },
+              onClearBookTranslations = { book, lang -> viewModel.clearBookTranslations(book, lang) },
+              onSaveVocab = { w, t, src, tgt -> viewModel.addVocab(w, t, src = src, tgt = tgt) },
+              onOpenSettings = { viewModel.selectSection(AppSection.SETTINGS) },
+            )
+            AppSection.AI_STUDIO -> AiStudioScreen(
+              books = books,
+              selectedBookId = aiSelectedBookId,
+              providers = providers,
+              spoilerMode = spoilerMode,
+              messages = aiMessages,
+              isBusy = aiBusy,
+              error = aiError,
+              prefillPrompt = aiPrefill,
+              onPrefillConsumed = { viewModel.consumeAiPrefill() },
+              onSelectBook = { viewModel.selectAiBook(it) },
+              onSelectSpoilerMode = { viewModel.setSpoilerMode(it) },
+              onAsk = { q, p -> viewModel.askBook(q, p) },
+              onClearChat = { viewModel.clearChat(it) },
+            )
+            AppSection.VOCABULARY -> VocabularyScreen(
+              vocabList = vocab,
+              annotations = allAnnotations,
+              books = books,
+              dictionaryCount = dictionaryCount,
+              dictionaryQuery = dictionaryQuery,
+              dictionaryResults = dictionaryResults,
+              onAddVocab = { w, t, ctx -> viewModel.addVocab(w, t, ctx) },
+              onReview = { entry, q -> viewModel.reviewVocab(entry, q) },
+              onDelete = { viewModel.deleteVocab(it) },
+              onDeleteAnnotation = { viewModel.deleteAnnotation(it) },
+              onDictionaryQueryChange = { viewModel.updateDictionaryQuery(it) },
+              onImportDictionaryClick = {
+                importDictionaryLauncher.launch(arrayOf("text/tab-separated-values", "text/plain", "application/json", "*/*"))
+              },
+              onClearDictionary = { viewModel.clearDictionary() },
+              onExportVocab = { fmt ->
+                scope.launch {
+                  pendingExportContent = viewModel.buildExportVocabDeck(fmt)
+                  saveFileLauncher.launch("open_reader_flashcards.${fmt.lowercase()}")
+                }
+              },
+              onImportVocabClick = {
+                importVocabLauncher.launch(arrayOf("text/tab-separated-values", "text/plain", "application/json", "*/*"))
+              },
+            )
+            AppSection.STATS -> StatsScreen(
+              books = books,
+              annotations = allAnnotations,
+              vocab = vocab,
+              sessions = sessions,
+            )
+            AppSection.SETTINGS -> SettingsScreen(
+              isDarkTheme = isDarkTheme,
+              appearance = appearance,
+              providers = providers,
+              auditLogs = privacyAudit,
+              ggufInspection = ggufInspection,
+              deviceRamMb = viewModel.deviceRamMb,
+              onToggleDarkTheme = { viewModel.toggleAppDarkTheme(isDarkTheme) },
+              onUpdateAppearance = { viewModel.updateAppearance(it) },
+              onExportThemeJson = {
+                pendingExportContent = viewModel.exportThemeJson()
+                saveFileLauncher.launch("open_reader_theme.json")
+              },
+              onImportThemeClick = {
+                importThemeLauncher.launch(arrayOf("application/json", "*/*"))
+              },
+              onSaveProvider = { p, secret -> viewModel.saveProvider(p, secret) },
+              onTestProvider = { viewModel.testProvider(it) },
+              onExportAnnotations = { fmt ->
+                scope.launch {
+                  pendingExportContent = viewModel.buildExportAnnotations(fmt)
+                  saveFileLauncher.launch("open_reader_annotations.${fmt.lowercase()}")
+                }
+              },
+              onExportEncryptedBackup = { pass ->
+                scope.launch {
+                  viewModel.buildEncryptedBackup(pass).fold(
+                    onSuccess = { encrypted ->
+                      pendingExportContent = encrypted
+                      saveFileLauncher.launch("open_reader_backup.enc.json")
+                    },
+                    onFailure = { snackbarHostState.showSnackbar("Backup failed: ${it.message}") }
+                  )
+                }
+              },
+              onRestoreBackupClick = {
+                restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
+              },
+              onInspectGgufClick = {
+                inspectGgufLauncher.launch(arrayOf("*/*"))
+              },
+              onClearPrivacyLogs = { viewModel.clearPrivacyLogs() },
+            )
+          }
+        }
+      }
+    }
+  }
+}
