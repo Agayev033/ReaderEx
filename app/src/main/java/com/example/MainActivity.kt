@@ -156,6 +156,8 @@ private fun OpenReaderApp(
   val activeModelId by viewModel.activeModelId.collectAsStateWithLifecycle()
   val modelInstallProgress by viewModel.modelInstallProgress.collectAsStateWithLifecycle()
   val availableStorageBytes by viewModel.availableStorageBytes.collectAsStateWithLifecycle()
+  val webDavConfig by viewModel.webDavConfig.collectAsStateWithLifecycle()
+  val webDavBusy by viewModel.webDavBusy.collectAsStateWithLifecycle()
 
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
@@ -581,6 +583,8 @@ private fun OpenReaderApp(
               activeModelId = activeModelId,
               modelInstallProgress = modelInstallProgress,
               availableStorageBytes = availableStorageBytes,
+              webDavConfig = webDavConfig,
+              webDavBusy = webDavBusy,
               onToggleDarkTheme = { viewModel.toggleAppDarkTheme(isDarkTheme) },
               onUpdateAppearance = { viewModel.updateAppearance(it) },
               onExportThemeJson = {
@@ -612,6 +616,12 @@ private fun OpenReaderApp(
               onRestoreBackupClick = {
                 restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
               },
+              onSaveWebDavConfig = { url, user, pass, file ->
+                viewModel.saveWebDavConfig(url, user, pass, file)
+              },
+              onTestWebDavConnection = { viewModel.testWebDavConnection() },
+              onUploadBackupToWebDav = { pass -> viewModel.uploadBackupToWebDav(pass) },
+              onPullBackupFromWebDav = { pass -> viewModel.pullBackupFromWebDav(pass) },
               onInspectGgufClick = {
                 inspectGgufLauncher.launch(arrayOf("*/*"))
               },

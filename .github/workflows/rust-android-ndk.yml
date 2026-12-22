@@ -1,0 +1,83 @@
+name: Build Rust Core for Android (NDK)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: [ 'v*' ]
+    paths:
+      - 'Cargo.toml'
+      - 'crates/**'
+      - '.github/workflows/rust-android-ndk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-android-ndk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-android:
+    name: Rust ARM64 Android Libraries (cargo-ndk)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable + Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: aarch64-linux-android
+
+      - name: Verify Rust workspace (fmt, clippy, test)
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Locate / install Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -d "${SDK_ROOT}/ndk" ] && [ -n "$(ls -A "${SDK_ROOT}/ndk" 2>/dev/null || true)" ]; then
+            NDK_DIR="$(find "${SDK_ROOT}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          else
+            SDKMANAGER="$(command -v sdkmanager || find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1)"
+            set +o pipefail
+            yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+            set -o pipefail
+            "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;27.2.12479018"
+            NDK_DIR="${SDK_ROOT}/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "Using NDK: ${NDK_DIR}"
+
+      - name: Cross-compile workspace for arm64-v8a
+        run: |
+          mkdir -p dist/rust-arm64
+          cargo ndk -t arm64-v8a -o dist/rust-arm64 build --workspace --release
+
+      - name: Record checksums & artifact summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$(find dist/rust-arm64 -type f 2>/dev/null)" ]; then
+            find dist/rust-arm64 -type f -exec sha256sum {} + > dist/rust-arm64/SHA256SUMS.txt
+          fi
+          echo "### ReaderEX Rust Android ARM64 Build Complete" >> "${GITHUB_STEP_SUMMARY}"
+          echo "Built workspace crates for \`aarch64-linux-android\` (ready to wire via UniFFI)." >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload Rust Android ARM64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: readerex-rust-arm64
+          path: dist/rust-arm64
+          if-no-files-found: warn
+          retention-days: 30

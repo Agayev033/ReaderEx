@@ -34,6 +34,8 @@ import com.example.data.reader.OpdsEntry
 import com.example.data.reader.OpdsLink
 import com.example.data.reader.OpdsNetworkClient
 import com.example.data.repository.ReaderRepository
+import com.example.data.sync.WebDavConfig
+import com.example.data.sync.WebDavSyncClient
 import com.example.ui.components.BookTranslationJobState
 import com.example.ui.components.OpdsUiState
 import com.example.ui.screens.ReadingDisplayMode
@@ -190,6 +192,14 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
   private val _availableStorageBytes = MutableStateFlow(LocalModelManager.availableStorageBytes(app))
   val availableStorageBytes: StateFlow<Long> = _availableStorageBytes.asStateFlow()
+
+  private val _webDavConfig = MutableStateFlow(
+    WebDavSyncClient.loadConfig(app, repository.credentials.hasSecret(WebDavSyncClient.CREDENTIAL_ID))
+  )
+  val webDavConfig: StateFlow<WebDavConfig> = _webDavConfig.asStateFlow()
+
+  private val _webDavBusy = MutableStateFlow(false)
+  val webDavBusy: StateFlow<Boolean> = _webDavBusy.asStateFlow()
 
   private var fullBookJob: Job? = null
   private var modelInstallJob: Job? = null
@@ -1101,6 +1111,114 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
       _activeModelId.value = LocalModelManager.loadActiveModelId(app)
       _availableStorageBytes.value = LocalModelManager.availableStorageBytes(app)
       _bannerMessage.value = "Deleted \"${model.displayName}\"."
+    }
+  }
+
+  fun saveWebDavConfig(serverUrl: String, username: String, password: String?, remoteFileName: String) {
+    val app = getApplication<Application>()
+    WebDavSyncClient.validateServerUrl(serverUrl).fold(
+      onSuccess = {
+        WebDavSyncClient.saveConfig(app, serverUrl, username, remoteFileName)
+        if (password != null) {
+          repository.credentials.putSecret(WebDavSyncClient.CREDENTIAL_ID, password)
+        }
+        _webDavConfig.value = WebDavSyncClient.loadConfig(
+          app,
+          repository.credentials.hasSecret(WebDavSyncClient.CREDENTIAL_ID),
+        )
+        _bannerMessage.value = "Saved WebDAV sync configuration."
+      },
+      onFailure = { err ->
+        _bannerMessage.value = "Invalid WebDAV URL: ${err.message}"
+      },
+    )
+  }
+
+  fun testWebDavConnection() {
+    val cfg = _webDavConfig.value
+    if (cfg.serverUrl.isBlank() || _webDavBusy.value) return
+    viewModelScope.launch {
+      _webDavBusy.value = true
+      val app = getApplication<Application>()
+      val pass = repository.credentials.getSecret(WebDavSyncClient.CREDENTIAL_ID)
+      val res = WebDavSyncClient.testConnection(cfg, pass)
+      _webDavBusy.value = false
+      val isLocal = WebDavSyncClient.isLocalEndpoint(cfg.serverUrl)
+      res.fold(
+        onSuccess = { ok ->
+          WebDavSyncClient.saveStatus(app, ok.value)
+          repository.logNetworkEvent("webdav_sync", "WebDAV Sync", isLocal, "webdav_test", cfg.remoteFileName, ok.bytesTransferred, "OK")
+          _bannerMessage.value = ok.value
+        },
+        onFailure = { err ->
+          val msg = "Error: ${err.message?.take(80) ?: "Connection failed"}"
+          WebDavSyncClient.saveStatus(app, msg)
+          repository.logNetworkEvent("webdav_sync", "WebDAV Sync", isLocal, "webdav_test", cfg.remoteFileName, 0L, "ERROR")
+          _bannerMessage.value = "WebDAV $msg"
+        },
+      )
+      _webDavConfig.value = WebDavSyncClient.loadConfig(app, repository.credentials.hasSecret(WebDavSyncClient.CREDENTIAL_ID))
+    }
+  }
+
+  fun uploadBackupToWebDav(passphrase: String) {
+    val cfg = _webDavConfig.value
+    if (cfg.serverUrl.isBlank() || _webDavBusy.value) return
+    viewModelScope.launch {
+      _webDavBusy.value = true
+      val app = getApplication<Application>()
+      val isLocal = WebDavSyncClient.isLocalEndpoint(cfg.serverUrl)
+      val built = buildEncryptedBackup(passphrase)
+      built.fold(
+        onSuccess = { envelope ->
+          val pass = repository.credentials.getSecret(WebDavSyncClient.CREDENTIAL_ID)
+          WebDavSyncClient.uploadEncryptedBackup(cfg, pass, envelope).fold(
+            onSuccess = { ok ->
+              val status = "Uploaded (${ok.bytesTransferred} B)"
+              WebDavSyncClient.saveStatus(app, status)
+              repository.logNetworkEvent("webdav_sync", "WebDAV Sync", isLocal, "webdav_upload", cfg.remoteFileName, ok.bytesTransferred, "OK")
+              _bannerMessage.value = "Encrypted backup uploaded to WebDAV."
+            },
+            onFailure = { err ->
+              val msg = "Upload failed: ${err.message?.take(80) ?: "error"}"
+              WebDavSyncClient.saveStatus(app, msg)
+              repository.logNetworkEvent("webdav_sync", "WebDAV Sync", isLocal, "webdav_upload", cfg.remoteFileName, 0L, "ERROR")
+              _bannerMessage.value = msg
+            },
+          )
+        },
+        onFailure = { err ->
+          _bannerMessage.value = "Encryption failed: ${err.message}"
+        },
+      )
+      _webDavBusy.value = false
+      _webDavConfig.value = WebDavSyncClient.loadConfig(app, repository.credentials.hasSecret(WebDavSyncClient.CREDENTIAL_ID))
+    }
+  }
+
+  fun pullBackupFromWebDav(passphrase: String) {
+    val cfg = _webDavConfig.value
+    if (cfg.serverUrl.isBlank() || _webDavBusy.value) return
+    viewModelScope.launch {
+      _webDavBusy.value = true
+      val app = getApplication<Application>()
+      val isLocal = WebDavSyncClient.isLocalEndpoint(cfg.serverUrl)
+      val pass = repository.credentials.getSecret(WebDavSyncClient.CREDENTIAL_ID)
+      WebDavSyncClient.downloadEncryptedBackup(cfg, pass).fold(
+        onSuccess = { ok ->
+          repository.logNetworkEvent("webdav_sync", "WebDAV Sync", isLocal, "webdav_download", cfg.remoteFileName, ok.bytesTransferred, "OK")
+          WebDavSyncClient.saveStatus(app, "Downloaded (${ok.bytesTransferred} B)")
+          prepareBackupRestorePreview(ok.value, passphrase)
+        },
+        onFailure = { err ->
+          val msg = "Pull failed: ${err.message?.take(80) ?: "error"}"
+          WebDavSyncClient.saveStatus(app, msg)
+          repository.logNetworkEvent("webdav_sync", "WebDAV Sync", isLocal, "webdav_download", cfg.remoteFileName, 0L, "ERROR")
+          _bannerMessage.value = msg
+        },
+      )
+      _webDavBusy.value = false
+      _webDavConfig.value = WebDavSyncClient.loadConfig(app, repository.credentials.hasSecret(WebDavSyncClient.CREDENTIAL_ID))
     }
   }
 

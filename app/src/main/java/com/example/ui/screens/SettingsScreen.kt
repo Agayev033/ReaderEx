@@ -52,8 +52,10 @@ import com.example.data.ai.InstalledGgufModel
 import com.example.data.ai.ModelInstallProgress
 import com.example.data.db.AiProviderEntity
 import com.example.data.db.PrivacyAuditEntity
+import com.example.data.sync.WebDavConfig
 import com.example.ui.components.LocalGgufInstallerCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.WebDavSyncCard
 import com.example.ui.state.ReaderAppearance
 import com.example.ui.state.ReaderAppearanceStore
 import java.text.SimpleDateFormat
@@ -72,6 +74,8 @@ fun SettingsScreen(
   activeModelId: String? = null,
   modelInstallProgress: ModelInstallProgress = ModelInstallProgress(),
   availableStorageBytes: Long = 0L,
+  webDavConfig: WebDavConfig = WebDavConfig(),
+  webDavBusy: Boolean = false,
   onToggleDarkTheme: () -> Unit,
   onUpdateAppearance: ((ReaderAppearance) -> ReaderAppearance) -> Unit = {},
   onExportThemeJson: () -> Unit = {},
@@ -81,6 +85,10 @@ fun SettingsScreen(
   onExportAnnotations: (String) -> Unit,
   onExportEncryptedBackup: (String) -> Unit,
   onRestoreBackupClick: () -> Unit,
+  onSaveWebDavConfig: (serverUrl: String, username: String, password: String?, remoteFileName: String) -> Unit = { _, _, _, _ -> },
+  onTestWebDavConnection: () -> Unit = {},
+  onUploadBackupToWebDav: (String) -> Unit = {},
+  onPullBackupFromWebDav: (String) -> Unit = {},
   onInspectGgufClick: () -> Unit,
   onInstallGgufFileClick: () -> Unit = {},
   onDownloadGgufUrl: (url: String, displayName: String, expectedSha256: String) -> Unit = { _, _, _ -> },
@@ -264,6 +272,18 @@ fun SettingsScreen(
           }
         }
       }
+    }
+
+    // WebDAV Encrypted Backup Sync
+    item {
+      WebDavSyncCard(
+        config = webDavConfig,
+        isBusy = webDavBusy,
+        onSaveConfig = onSaveWebDavConfig,
+        onTestConnection = onTestWebDavConnection,
+        onUploadEncryptedBackup = onUploadBackupToWebDav,
+        onDownloadAndPreviewRestore = onPullBackupFromWebDav,
+      )
     }
 
     // Local GGUF Model Installer & Manager

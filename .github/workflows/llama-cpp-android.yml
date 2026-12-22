@@ -1,0 +1,109 @@
+name: Build llama.cpp for Android (ARM64 + Vulkan)
+
+on:
+  workflow_dispatch:
+    inputs:
+      llama_ref:
+        description: 'llama.cpp git branch or tag to build'
+        required: true
+        default: 'master'
+        type: string
+      enable_vulkan:
+        description: 'Enable Vulkan GPU acceleration backend'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: llama-cpp-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-llama-android:
+    name: Compile libllama.so (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Check out ReaderEX
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies (CMake, Ninja, glslc/Vulkan headers)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libvulkan-dev glslc
+
+      - name: Locate / install Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -d "${SDK_ROOT}/ndk" ] && [ -n "$(ls -A "${SDK_ROOT}/ndk" 2>/dev/null || true)" ]; then
+            NDK_DIR="$(find "${SDK_ROOT}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          else
+            SDKMANAGER="$(command -v sdkmanager || find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1)"
+            set +o pipefail
+            yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+            set -o pipefail
+            "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;27.2.12479018"
+            NDK_DIR="${SDK_ROOT}/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "Using NDK: ${NDK_DIR}"
+
+      - name: Clone upstream ggml-org/llama.cpp
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${{ inputs.llama_ref || 'master' }}" https://github.com/ggml-org/llama.cpp.git llama-src
+
+      - name: Configure and build llama.cpp shared libraries for arm64-v8a
+        shell: bash
+        run: |
+          set -euo pipefail
+          VULKAN_FLAG="OFF"
+          if [ "${{ inputs.enable_vulkan }}" = "true" ]; then
+            VULKAN_FLAG="ON"
+          fi
+          cmake -S llama-src -B build-android \
+            -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON \
+            -DGGML_VULKAN="${VULKAN_FLAG}" \
+            -DGGML_OPENMP=OFF \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_SERVER=OFF
+          cmake --build build-android --parallel 2
+
+      - name: Collect .so libraries & SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/llama-arm64-v8a
+          find build-android -name '*.so' -exec cp -v {} dist/llama-arm64-v8a/ \;
+          test -n "$(ls -A dist/llama-arm64-v8a/*.so 2>/dev/null || true)"
+          sha256sum dist/llama-arm64-v8a/*.so > dist/llama-arm64-v8a/SHA256SUMS.txt
+          {
+            echo "### llama.cpp Android arm64-v8a Libraries Ready"
+            echo "- Vulkan enabled: \`${{ inputs.enable_vulkan }}\`"
+            echo "- Ref: \`${{ inputs.llama_ref || 'master' }}\`"
+            echo "- Bundle into \`app/src/main/jniLibs/arm64-v8a/\` once the JNI wrapper is connected to \`LocalModelManager\`."
+          } >> "${GITHUB_STEP_SUMMARY}"
+          ls -lh dist/llama-arm64-v8a/
+
+      - name: Upload libllama.so artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: readerex-llama-cpp-arm64-v8a
+          path: dist/llama-arm64-v8a
+          if-no-files-found: error
+          retention-days: 30

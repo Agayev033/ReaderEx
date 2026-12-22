@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Search
@@ -85,6 +86,7 @@ import com.example.data.db.ChapterEntity
 import com.example.data.db.ChapterTranslationEntity
 import com.example.data.reader.BookTranslationChunker
 import com.example.data.reader.CbzParser
+import com.example.data.reader.OfflineOcrManager
 import com.example.data.reader.PdfPageRenderer
 import com.example.ui.state.ReaderAppearance
 import com.example.ui.theme.ReaderThemeMode
@@ -149,6 +151,7 @@ fun ReaderScreen(
   var showAnnotateSheet by remember { mutableStateOf(false) }
   var showSearchSheet by remember { mutableStateOf(false) }
   var showTtsBar by remember { mutableStateOf(false) }
+  var showOcrSheet by remember { mutableStateOf(false) }
   var displayMode by remember(book.id, initialDisplayMode) { mutableStateOf(initialDisplayMode) }
   val isPageBased = book.format == "PDF" || book.format == "CBZ"
 
@@ -234,6 +237,18 @@ fun ReaderScreen(
             }
             IconButton(onClick = { showTtsBar = !showTtsBar }, modifier = Modifier.testTag("reader_tts_button")) {
               Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.cd_tts_play), tint = fg)
+            }
+          }
+          if (isPageBased) {
+            IconButton(
+              onClick = { showOcrSheet = true },
+              modifier = Modifier.testTag("reader_ocr_button"),
+            ) {
+              Icon(
+                Icons.Outlined.DocumentScanner,
+                contentDescription = "Extract text with offline OCR",
+                tint = fg,
+              )
             }
           }
           val currentLocIdx = if (isPageBased) pdfPage else chapterIdx
@@ -704,6 +719,125 @@ fun ReaderScreen(
             }
           }
         }
+      }
+    }
+  }
+
+  if (showOcrSheet && isPageBased) {
+    var ocrLoading by remember(book.id, pdfPage) { mutableStateOf(true) }
+    var ocrText by remember(book.id, pdfPage) { mutableStateOf("") }
+    var ocrError by remember(book.id, pdfPage) { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    LaunchedEffect(book.id, pdfPage) {
+      ocrLoading = true
+      ocrError = null
+      val bmp = withContext(Dispatchers.IO) {
+        if (book.format == "CBZ") CbzParser.decodePage(File(book.filePath), pdfPage, maxDimensionPx = 2200)
+        else PdfPageRenderer.renderPage(book.filePath, pdfPage, targetWidthPx = 1600)
+      }
+      if (bmp == null) {
+        ocrLoading = false
+        ocrError = "Could not render page ${pdfPage + 1} for OCR."
+        return@LaunchedEffect
+      }
+      OfflineOcrManager.recognizeBitmap(bmp).fold(
+        onSuccess = { extracted ->
+          ocrText = extracted
+          ocrLoading = false
+        },
+        onFailure = { err ->
+          ocrError = err.message ?: "Offline OCR failed."
+          ocrLoading = false
+        },
+      )
+    }
+
+    ModalBottomSheet(onDismissRequest = { showOcrSheet = false }) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 12.dp)
+          .height(420.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text("Offline OCR — Page ${pdfPage + 1}", style = MaterialTheme.typography.titleLarge)
+        Text(
+          "Runs 100% on-device via ML Kit (Latin text). No images leave your phone.",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when {
+          ocrLoading -> {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+              Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.CircularProgressIndicator()
+                Text("Scanning page ${pdfPage + 1}…", style = MaterialTheme.typography.bodyMedium)
+              }
+            }
+          }
+          ocrError != null -> {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+              Text(ocrError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+          }
+          ocrText.isBlank() -> {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+              Text("No readable Latin text detected on this page.", style = MaterialTheme.typography.bodyMedium)
+            }
+          }
+          else -> {
+            Text(
+              "${OfflineOcrManager.wordCount(ocrText)} words extracted",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceContainerLow,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+              Text(
+                ocrText,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(12.dp),
+              )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              androidx.compose.material3.OutlinedButton(
+                onClick = {
+                  val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                  cm?.setPrimaryClip(android.content.ClipData.newPlainText("OCR Page ${pdfPage + 1}", ocrText))
+                },
+                modifier = Modifier.weight(1f).testTag("ocr_copy_button"),
+              ) { Text("Copy") }
+              androidx.compose.material3.OutlinedButton(
+                onClick = {
+                  onAddAnnotation(pdfPage, "Page ${pdfPage + 1}", ocrText.take(400), "OCR extract", "teal", "highlight")
+                  showOcrSheet = false
+                },
+                modifier = Modifier.weight(1f).testTag("ocr_save_note_button"),
+              ) { Text("Save Note") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              Button(
+                onClick = {
+                  showOcrSheet = false
+                  onTranslateQuote(ocrText)
+                },
+                modifier = Modifier.weight(1f).testTag("ocr_translate_button"),
+              ) { Text("Translate") }
+              androidx.compose.material3.OutlinedButton(
+                onClick = {
+                  showOcrSheet = false
+                  onAskAiQuote(ocrText)
+                },
+                modifier = Modifier.weight(1f).testTag("ocr_ask_ai_button"),
+              ) { Text("Ask AI") }
+            }
+          }
+        }
+        Spacer(Modifier.height(8.dp))
       }
     }
   }

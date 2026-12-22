@@ -53,6 +53,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - Added `OpenReaderFormatsAndCjkTest` (Robolectric, 6 tests) — total verified Robolectric suite count is now **33/33 passing** across 7 suites.
 - Added **Local GGUF Model Installer** (`LocalModelManager`, `LocalGgufInstallerCard`) in `SettingsScreen` / `ReaderViewModel` / `MainActivity`: installs `.gguf` weights into app-private storage from device file picker or resumable public HTTPS URLs (with `OpdsUrlPolicy` SSRF/redirect guards, free-space checks, 24-byte GGUF header validation, optional SHA-256 verification, Privacy Dashboard logging, active model selection, and delete). Note: does not run embedded neural inference yet.
 - Added `ReaderExModelInstallerTest` (Robolectric, 5 tests) — total verified Robolectric suite count is now **38/38 passing** across 8 suites.
+- Added bundled **on-device ML Kit Offline OCR** (`com.google.mlkit:text-recognition:16.0.1`, `OfflineOcrManager`) for scanned PDF and CBZ comic pages inside `ReaderScreen` (Copy, Save Note, Translate, Ask AI — zero network calls).
+- Added **WebDAV Encrypted Backup Sync** (`WebDavSyncClient`, `WebDavSyncCard`) in `SettingsScreen` / `ReaderViewModel` / `MainActivity` (HTTPS remote + loopback HTTP only, passwords stored solely in Android Keystore, Privacy Dashboard logging, pulls directly into the encrypted backup Preview Restore dialog).
+- Added 3 GitHub Actions workflows ready to run on GitHub: `.github/workflows/rust-android-ndk.yml` (`cargo-ndk` ARM64), `.github/workflows/llama-cpp-android.yml` (`llama.cpp` + Vulkan `arm64-v8a` `.so`), and `.github/workflows/multiplatform-rust.yml` (Linux/Windows/macOS/iOS Rust core matrix).
+- Added `ReaderExOcrAndWebDavTest` (Robolectric, 3 tests) — total verified Robolectric suite count is now **41/41 passing** across 9 suites.
 
 ### Fixed
 - Eliminated leading whitespace before `<?xml version="1.0" encoding="UTF-8"?>` in `TranslatedEpubExporter`'s generated `content.opf`, `nav.xhtml`, and chapter XHTML files caught by `EpubParser` round-trip testing.
