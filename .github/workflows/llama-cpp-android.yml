@@ -29,7 +29,7 @@ jobs:
 
     steps:
       - name: Check out ReaderEX
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install build dependencies (CMake, Ninja, glslc/Vulkan headers)
         shell: bash
@@ -101,7 +101,7 @@ jobs:
           ls -lh dist/llama-arm64-v8a/
 
       - name: Upload libllama.so artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: readerex-llama-cpp-arm64-v8a
           path: dist/llama-arm64-v8a
