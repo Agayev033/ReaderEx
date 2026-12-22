@@ -48,7 +48,7 @@ pub fn estimate_remaining_minutes(total_words: u64, progress_fraction: f32, wpm:
     if remaining_words == 0 {
         return None;
     }
-    Some(((remaining_words + safe_wpm - 1) / safe_wpm).max(1))
+    Some(remaining_words.div_ceil(safe_wpm).max(1))
 }
 
 #[cfg(test)]
