@@ -1,22 +1,56 @@
-# Open-Source Rust-First AI Reading Ecosystem *(Name TBD)*
+# ReaderEX
 
-An offline-first, privacy-respecting, cross-platform AI reading ecosystem evolving from [readest/readest](https://github.com/readest/readest) under **AGPL-3.0-or-later**.
+An offline-first, privacy-respecting, Rust-first AI reading ecosystem for Android, licensed under **AGPL-3.0-or-later** (inherited from [readest/readest](https://github.com/readest/readest)).
 
-> **Status: Phase 0 Complete (Architecture & Audit Only)**  
-> No reading engine, AI inference, translation, sync, or Rust workspace crates have been implemented yet. See `PROJECT_STATUS.md` for verified repository state.
+> **Status:** Android app builds and passes **73/73 Robolectric unit tests**. The 13-crate Rust workspace passes `clippy -D warnings` and `cargo test`. All four Android native library workflows (`libreader_core.so`, `libllama.so` + Vulkan, `libsherpa-onnx-jni.so`, `libdjvulibre.so`) build end-to-end in GitHub Actions. See `PROJECT_STATUS.md` for the full verification matrix.
 
-## Planned Capabilities
-- **Reading Engine:** EPUB 2/3, PDF, TXT, FB2, MOBI, AZW3, CBZ, HTML/XHTML (CBR/DOCX require adapters); paginated & scroll modes, CJK/RTL, custom themes.
-- **Translation:** Priority languages (`az`, `tr`, `en`, `ru`, `de`, `zh`, `ja`, `es`, `fr`), side-by-side & inline, caching, DeepL/Google/Azure/Yandex/local.
-- **Local AI & GGUF:** `llama.cpp` backend, model manager, spoiler-aware local RAG (`sqlite-vec` + FTS5).
-- **Cloud AI & OpenCode:** Claude, Gemini, OpenAI, OpenRouter, Ollama, OpenAI-compatible, OpenCode (Inference API & local `opencode serve`), with explicit consent gates.
-- **Knowledge & Audio:** Annotations, offline dictionaries, flashcards/SRS, native OS TTS with background playback, offline OCR.
-- **Sync & Backup:** OPDS, Calibre, WebDAV, Local Wi-Fi, cloud drives, encrypted incremental backups.
+## Downloads
+
+- **Signed release APK + SHA-256:** [GitHub Releases](https://github.com/Agayev033/ReaderEx/releases) — produced automatically from version tags (`v*`), with all four native `arm64-v8a` libraries bundled.
+- **Debug APK (no signing required):** [Build Android APK workflow](https://github.com/Agayev033/ReaderEx/actions/workflows/android-apk.yml) → **Run workflow** → download the `readerex-debug-apk` artifact.
+- Installation instructions and local build prerequisites: `INSTALLATION.md`.
+
+## Capabilities
+
+- **Reading:** EPUB 2/3, PDF, TXT, FB2, MOBI, AZW3, CBZ, DjVu, HTML/Markdown; up to 4-pane parallel split reader, CJK/RTL, custom themes, paginated & scroll modes.
+- **Knowledge:** Annotations, auto-saving Markdown + stylus ink notebooks, 1080×1350 PNG quote-card sharing, Wiktionary/Wikipedia HTTPS lookups, downloadable Anki decks and `.apkg` import, SRS flashcards.
+- **Local & Cloud AI:** `llama.cpp` GGUF catalog with hardware profiler and optional Vulkan GPU offload, local neural HTTP servers, OpenAI-compatible / Claude / Gemini / OpenCode providers with explicit consent gates.
+- **Audio & Accessibility:** Device offline TTS, local neural TTS (Kokoro/Piper), OpenAI & Azure Neural TTS, Parakeet/Whisper WAV dictation, Android Auto `MediaBrowserService`.
+- **Sync & Catalogs:** OPDS (OpenSearch, facets, Calibre-Web auth), KOReader progress sync, S3/R2 SigV4, WebDAV, Google Drive / OneDrive PKCE OAuth scaffolding.
+- **Localization:** 24 languages, with Turkish, Azerbaijani, Russian, and English pinned first.
+
+## CI & Verification
+
+| Workflow | Checks |
+|---|---|
+| `ci.yml` | `cargo fmt --check` (advisory), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` |
+| `android-apk.yml` | Native `arm64-v8a` `.so` builds, Debug APK, signed Release APK, 73 Robolectric tests, GitHub Release on `v*` tags |
+| `multiplatform-rust.yml` | Rust workspace tests & release build on Linux, Windows, macOS + iOS arm64 check |
+| `rust-android-ndk.yml`, `llama-cpp-android.yml`, `sherpa-onnx-android.yml`, `djvulibre-android.yml` | Cross-compiled Android native libraries with SHA-256 checksums |
+
+## Release Signing (Maintainers)
+
+Release APKs are signed with an upload keystore whose key alias is `upload` (see `app/build.gradle.kts`). Generate one locally:
+
+```bash
+keytool -genkeypair -keystore my-upload-key.jks -alias upload \
+  -keyalg RSA -keysize 2048 -validity 10000
+base64 -w 0 my-upload-key.jks > my-upload-key.jks.base64
+```
+
+Add three repository secrets under **Settings → Secrets and variables → Actions**:
+- `RELEASE_KEYSTORE_BASE64` — contents of `my-upload-key.jks.base64`
+- `STORE_PASSWORD` — keystore password
+- `KEY_PASSWORD` — key password
+
+Never commit the `.jks` file or plaintext passwords. Pushing a `v*` tag (or dispatching `Build Android APK` with `build_type: release`) builds the signed `app-release.apk`; tag builds automatically publish it to the [Releases page](https://github.com/Agayev033/ReaderEx/releases) together with its `.sha256` checksum.
 
 ## Documentation Map
-- **Governance:** `AGENTS.md`, `GEMINI.md`, `PROJECT_STATUS.md`, `ROADMAP.md`, `TASKS.md`, `DECISIONS.md`, `CHANGELOG.md`
-- **Technical Audits:** `ARCHITECTURE.md`, `REPOSITORY_AUDIT.md`, `DEPENDENCY_AUDIT.md`, `LICENSE_AUDIT.md`, `MIGRATION_STRATEGY.md`, `PLATFORM_SUPPORT.md`
+
+- **Governance & Status:** `AGENTS.md`, `GEMINI.md`, `PROJECT_STATUS.md`, `ROADMAP.md`, `TASKS.md`, `DECISIONS.md`, `CHANGELOG.md`
+- **Technical Design & Audits:** `ARCHITECTURE.md`, `REPOSITORY_AUDIT.md`, `DEPENDENCY_AUDIT.md`, `LICENSE_AUDIT.md`, `MIGRATION_STRATEGY.md`, `PLATFORM_SUPPORT.md`
 - **Guides & Policies:** `INSTALLATION.md`, `USER_GUIDE.md`, `AI_MODELS.md`, `TRANSLATION.md`, `PRIVACY.md`, `SECURITY.md`, `CONTRIBUTING.md`
 
 ## License
-Inherits **AGPL-3.0-or-later** from `readest/readest` (all upstream copyright notices preserved). Third-party components retain their respective licenses; see `LICENSE_AUDIT.md`.
+
+**AGPL-3.0-or-later**; upstream copyright notices are preserved and third-party components retain their respective licenses (`LICENSE_AUDIT.md`).

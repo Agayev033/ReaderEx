@@ -1,6 +1,6 @@
 # INSTALLATION.md
 
-> **Status:** Android app compiles and passes 27/27 Robolectric unit tests. Rust workspace crates are authored under `/crates/*` and await external `cargo` verification.
+> **Status:** Android app compiles and passes 73/73 Robolectric unit tests. The 13-crate Rust workspace passes `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`; all four Android native library workflows pass in GitHub Actions.
 
 ## Build & Download APK Directly From GitHub Actions
 
