@@ -46,7 +46,7 @@ object DjvuParser {
       var cursor = 16
       while (cursor + 8 <= raw.size) {
         val id = String(raw, cursor, 4, Charsets.US_ASCII)
-        val len = readU32(raw, cursor + 4).toLong()
+        val len = readU32(raw, cursor + 4)
         val bodyStart = cursor + 8L
         require(len >= 0 && bodyStart + len <= raw.size) { "Corrupt DjVu MULTI-PAGE FORM chunk." }
         if (id == "FORM" && len >= 4 &&
@@ -88,7 +88,7 @@ object DjvuParser {
     var pageText = ""
     while (cursor + 8 <= end) {
       val id = String(raw, cursor, 4, Charsets.US_ASCII)
-      val len = readU32(raw, cursor + 4).toLong()
+      val len = readU32(raw, cursor + 4)
       val bodyStart = cursor + 8L
       require(len >= 0 && bodyStart + len <= end) { "Corrupt DjVu page chunk ($id)." }
       require(len <= MAX_CHUNK_BYTES) { "DjVu chunk $id exceeds 16 MB limit." }

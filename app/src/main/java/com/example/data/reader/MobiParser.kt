@@ -44,7 +44,9 @@ object MobiParser {
     for (i in 0 until recordCount) {
       val entryPos = 78 + i * 8
       require(entryPos + 8 <= bytes.size) { "Corrupt MOBI/AZW3 record directory." }
-      offsets[i] = readU32(bytes, entryPos).toLong()
+      offsets[i] = readU32(bytes, entryPos)
+    }
+    for (i in 0 until recordCount) {
       val end = if (i + 1 < recordCount) offsets[i + 1] else bytes.size.toLong()
       lengths[i] = (end - offsets[i]).coerceAtLeast(0L)
     }
