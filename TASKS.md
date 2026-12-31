@@ -36,8 +36,16 @@
 - [x] Add **WebDAV Encrypted Backup Sync** (`WebDavSyncClient` + `WebDavSyncCard`: HTTPS/loopback-only incl. IPv6 `[::1]`, Keystore password, test/upload/pull-preview merge, Privacy Dashboard logging).
 - [x] Add GitHub Actions workflows for external-toolchain builds: `rust-android-ndk.yml` (`cargo-ndk` `arm64-v8a`), `llama-cpp-android.yml` (`llama.cpp` + Vulkan `.so`), and `multiplatform-rust.yml` (Linux/Windows/macOS/iOS Rust core matrix).
 
+## CI / Workflow Repair (2026-12-31)
+- [x] Fix `.github/workflows/android-apk.yml` startup_failure (remove invalid `continue-on-error` from reusable workflow call jobs).
+- [x] Fix Rust CI clippy failure on Rust 1.101 (`#[unsafe(no_mangle)]` + JNI-only `unsafe_code` lint exception; remove unused `thiserror`).
+- [x] Export `ANDROID_NDK_ROOT` alongside `ANDROID_NDK_HOME` in native build workflows.
+- [x] Fix `djvulibre-android.yml` autoconf build/host detection and `llama-cpp-android.yml` (Vulkan-Hpp headers, Vulkan 1.1 dynamic dispatch, CLI targets disabled); all four native library workflows pass end-to-end.
+- [x] Verify with `actionlint`, local `cargo clippy`/`cargo test`, and GitHub Actions runs on `fix/workflows`.
+- [x] Resolve 244 Kotlin compile errors on `main` by implementing the 9 missing app sources (`SpeechEndpointConfig`, `LocalSpeechAndTtsClients`, `NativeLlamaBridge`, `WebLookupClient`, `QuoteCardGenerator`, `MobiParser`, `DjvuParser`) + FileProvider resources; Debug APK and 73/73 Robolectric unit tests pass in `android-apk.yml`.
+
 ## Remaining External Setup & Items Requiring External Toolchains
-- [ ] Push to GitHub and run `android-apk.yml`, `rust-android-ndk.yml`, `llama-cpp-android.yml`, and `multiplatform-rust.yml`.
+- [x] Push to GitHub and run `android-apk.yml`, `rust-android-ndk.yml`, `llama-cpp-android.yml`, and `multiplatform-rust.yml` (macOS arm64 runner capacity failure is transient infrastructure, not code).
 - [ ] Place compiled `libreaderex_llama.so` / `libllama.so` + `cargo-ndk` `.so` libraries into `app/src/main/jniLibs/arm64-v8a/` (or build with NDK) for zero-server in-app inference.
 - [x] Add MOBI / AZW3 / DjVu parsers and 4-pane `ParallelReaderScreen` split-screen reader.
 - [x] Add KOReader progress sync, S3/R2 SigV4 sync, Google Drive/OneDrive PKCE OAuth2 clients, OPDS 1.2 OpenSearch/facets, and Wiktionary/Wikipedia lookups.

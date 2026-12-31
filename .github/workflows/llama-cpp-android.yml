@@ -64,6 +64,7 @@ jobs:
             NDK_DIR="${SDK_ROOT}/ndk/27.2.12479018"
           fi
           echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${NDK_DIR}" >> "${GITHUB_ENV}"
           echo "Using NDK: ${NDK_DIR}"
 
       - name: Clone upstream ggml-org/llama.cpp
@@ -77,8 +78,31 @@ jobs:
         run: |
           set -euo pipefail
           VULKAN_FLAG="OFF"
+          EXTRA_CXX_FLAGS=""
           if [ "${{ inputs.enable_vulkan }}" = "true" ]; then
             VULKAN_FLAG="ON"
+            # Android NDK ships vulkan/vulkan.h but not the Vulkan-Hpp C++ header
+            # required by ggml-vulkan-types.h. Fetch the tag matching the NDK's
+            # Vulkan header version so vulkan.hpp and vulkan.h stay in sync.
+            NDK_VULKAN_HDR="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/vulkan/vulkan_core.h"
+            VK_HEADER_VERSION="$(grep -m1 '^#define VK_HEADER_VERSION ' "${NDK_VULKAN_HDR}" | awk '{print $3}')"
+            test -n "${VK_HEADER_VERSION}"
+            for TAG in "v1.4.${VK_HEADER_VERSION}" "v1.3.${VK_HEADER_VERSION}"; do
+              if git clone --depth 1 --branch "${TAG}" \
+                https://github.com/KhronosGroup/Vulkan-Hpp.git vulkan-hpp; then
+                echo "Using Vulkan-Hpp ${TAG}"
+                break
+              fi
+            done
+            test -s vulkan-hpp/vulkan/vulkan.hpp
+            test -s vulkan-hpp/vulkan/vulkan_hpp_macros.hpp
+            EXTRA_CXX_FLAGS="-I${PWD}/vulkan-hpp"
+            # Android's libvulkan.so only exports Vulkan 1.0 symbols; Vulkan 1.1+
+            # entry points must be resolved at runtime via vkGetInstanceProcAddr.
+            # Route ggml's direct vkGetPhysicalDeviceFeatures2 calls through the
+            # already-initialized Vulkan-Hpp dynamic dispatcher.
+            sed -i -E 's/(^|[^.[:alnum:]_])vkGetPhysicalDeviceFeatures2\(/\1VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceFeatures2(/g' \
+              llama-src/ggml/src/ggml-vulkan/ggml-vulkan.cpp
           fi
           cmake -S llama-src -B build-android \
             -G Ninja \
@@ -86,12 +110,16 @@ jobs:
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS="${EXTRA_CXX_FLAGS}" \
             -DBUILD_SHARED_LIBS=ON \
             -DGGML_VULKAN="${VULKAN_FLAG}" \
             -DGGML_OPENMP=OFF \
+            -DLLAMA_BUILD_COMMON=OFF \
             -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_TOOLS=OFF \
             -DLLAMA_BUILD_EXAMPLES=OFF \
-            -DLLAMA_BUILD_SERVER=OFF
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DLLAMA_BUILD_APP=OFF
           cmake --build build-android --parallel 2
 
       - name: Compile libreaderex_llama.so JNI wrapper

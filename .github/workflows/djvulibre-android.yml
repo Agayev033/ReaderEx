@@ -55,6 +55,7 @@ jobs:
             NDK_DIR="${SDK_ROOT}/ndk/27.2.12479018"
           fi
           echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${NDK_DIR}" >> "${GITHUB_ENV}"
           echo "Using NDK: ${NDK_DIR}"
 
       - name: Clone DjVuLibre source
@@ -72,20 +73,26 @@ jobs:
           export PATH="${TOOLCHAIN}/bin:${PATH}"
           export CC="aarch64-linux-android${API}-clang"
           export CXX="aarch64-linux-android${API}-clang++"
+          export CC_FOR_BUILD=gcc
           export AR="llvm-ar"
           export RANLIB="llvm-ranlib"
           export STRIP="llvm-strip"
+          # Explicit canonical tuples in the environment as well as CLI flags so
+          # autoconf cannot fall back to native build/host detection on hosted runners.
+          export build_alias=x86_64-pc-linux-gnu
+          export host_alias=aarch64-linux-android
+          unset ac_cv_build ac_cv_host cross_compiling
 
           cd djvu-src
           ./autogen.sh
           ./configure \
+            --build=x86_64-pc-linux-gnu \
             --host=aarch64-linux-android \
             --prefix="${PWD}/../djvu-install" \
             --enable-shared \
             --disable-static \
             --disable-desktopfiles \
             --disable-xmltools \
-            --without-qt \
             --without-jpeg \
             --without-tiff
           make -C libdjvu -j2
