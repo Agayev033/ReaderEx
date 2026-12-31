@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Kitabxana</string>
+    <string name="nav_translator">Tərcümə</string>
+    <string name="nav_ai_studio">Sİ Studiya</string>
+    <string name="nav_vocab">Lüğət</string>
+    <string name="nav_stats">Statistika</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="cd_import_book">Kitab faylını idxal et</string>
+    <string name="cd_search">Axtar</string>
+    <string name="cd_back">Geri qayıt</string>
+    <string name="cd_tts_play">Səsli oxunu başlat</string>
+    <string name="cd_tts_pause">Səsli oxunu fasilə et</string>
+    <string name="cd_tts_stop">Səsli oxunu dayandır</string>
+    <string name="cd_add_annotation">Vurğu və ya qeyd əlavə et</string>
+    <string name="cd_toggle_bookmark">Əlfəcini dəyiş</string>
+    <string name="cd_opds_catalog">OPDS kataloqunu aç</string>
+    <string name="cd_favorite">Seçilmişlərə əlavə et</string>
+    <string name="cd_delete">Sil</string>
+    <string name="cd_toc">Mündəricat</string>
+    <string name="cd_reader_settings">Oxuyucu görünüş ayarları</string>
+    <string name="cd_empty_library_art">Kitablar, çay fincanı və qeyd dəftəri ilə minimalist kitab rəfi təsviri</string>
+    <string name="consent_title">Xarici Ötürməni Təsdiqləyin</string>
+    <string name="consent_cancel">Ləğv et</string>
+    <string name="consent_allow">Bir Dəfə İcazə Ver</string>
+    <string name="privacy_local_only">Yalnız Yerli</string>
+    <string name="privacy_cloud">Bulud Provayderi</string>
+</resources>

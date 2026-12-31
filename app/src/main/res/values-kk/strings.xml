@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Кітапхана</string>
+    <string name="nav_translator">Аударма</string>
+    <string name="nav_ai_studio">ЖИ студия</string>
+    <string name="nav_vocab">Сөздік</string>
+    <string name="nav_stats">Статистика</string>
+    <string name="nav_settings">Баптаулар</string>
+    <string name="cd_import_book">Кітап файлын импорттау</string>
+    <string name="cd_search">Іздеу</string>
+    <string name="cd_back">Артқа қайту</string>
+    <string name="cd_tts_play">Дауыстап оқуды қосу</string>
+    <string name="cd_tts_pause">Оқуды кідірту</string>
+    <string name="cd_tts_stop">Оқуды тоқтату</string>
+    <string name="cd_add_annotation">Белгілеу немесе жазба қосу</string>
+    <string name="cd_toggle_bookmark">Бетбелгіні ауыстыру</string>
+    <string name="cd_opds_catalog">OPDS каталогын ашу</string>
+    <string name="cd_favorite">Таңдаулыларға қосу</string>
+    <string name="cd_delete">Өшіру</string>
+    <string name="cd_toc">Мазмұны</string>
+    <string name="cd_reader_settings">Оқырман көрінісі баптаулары</string>
+    <string name="cd_empty_library_art">Кітаптар, шай кесесі және дәптер бейнеленген шағын кітап сөресі</string>
+    <string name="consent_title">Сыртқа жіберуді растау</string>
+    <string name="consent_cancel">Бас тарту</string>
+    <string name="consent_allow">Бір рет рұқсат беру</string>
+    <string name="privacy_local_only">Тек жергілікті</string>
+    <string name="privacy_cloud">Бұлттық провайдер</string>
+</resources>

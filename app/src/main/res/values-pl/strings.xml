@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Biblioteka</string>
+    <string name="nav_translator">Tłumacz</string>
+    <string name="nav_ai_studio">Studio AI</string>
+    <string name="nav_vocab">Słówka</string>
+    <string name="nav_stats">Statystyki</string>
+    <string name="nav_settings">Ustawienia</string>
+    <string name="cd_import_book">Importuj plik książki</string>
+    <string name="cd_search">Szukaj</string>
+    <string name="cd_back">Wróć</string>
+    <string name="cd_tts_play">Odtwórz lektora</string>
+    <string name="cd_tts_pause">Wstrzymaj lektora</string>
+    <string name="cd_tts_stop">Zatrzymaj lektora</string>
+    <string name="cd_add_annotation">Dodaj zaznaczenie lub notatkę</string>
+    <string name="cd_toggle_bookmark">Przełącz zakładkę</string>
+    <string name="cd_opds_catalog">Otwórz katalog OPDS</string>
+    <string name="cd_favorite">Przełącz ulubione</string>
+    <string name="cd_delete">Usuń</string>
+    <string name="cd_toc">Spis treści</string>
+    <string name="cd_reader_settings">Ustawienia wyglądu czytnika</string>
+    <string name="cd_empty_library_art">Minimalistyczna ilustracja półki z książkami, filiżanką herbaty i notatnikiem</string>
+    <string name="consent_title">Potwierdź transmisję zewnętrzną</string>
+    <string name="consent_cancel">Anuluj</string>
+    <string name="consent_allow">Zezwól raz</string>
+    <string name="privacy_local_only">Tylko lokalnie</string>
+    <string name="privacy_cloud">Dostawca chmury</string>
+</resources>

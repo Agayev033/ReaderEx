@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">کتابخانه</string>
+    <string name="nav_translator">ترجمه</string>
+    <string name="nav_ai_studio">استودیو هوش</string>
+    <string name="nav_vocab">واژگان</string>
+    <string name="nav_stats">آمار</string>
+    <string name="nav_settings">تنظیمات</string>
+    <string name="cd_import_book">وارد کردن فایل کتاب</string>
+    <string name="cd_search">جستجو</string>
+    <string name="cd_back">بازگشت</string>
+    <string name="cd_tts_play">پخش صوتی</string>
+    <string name="cd_tts_pause">توقف موقت صوت</string>
+    <string name="cd_tts_stop">توقف صوت</string>
+    <string name="cd_add_annotation">افزودن هایلایت یا یادداشت</string>
+    <string name="cd_toggle_bookmark">تغییر نشانک</string>
+    <string name="cd_opds_catalog">باز کردن فهرست OPDS</string>
+    <string name="cd_favorite">تغییر برگزیده</string>
+    <string name="cd_delete">حذف</string>
+    <string name="cd_toc">فهرست مطالب</string>
+    <string name="cd_reader_settings">تنظیمات ظاهر کتاب‌خوان</string>
+    <string name="cd_empty_library_art">تصویر مینیمال قفسه کتاب با فنجان چای و دفترچه</string>
+    <string name="consent_title">تأیید ارسال خارجی</string>
+    <string name="consent_cancel">لغو</string>
+    <string name="consent_allow">یک بار اجازه</string>
+    <string name="privacy_local_only">فقط محلی</string>
+    <string name="privacy_cloud">سرویس ابری</string>
+</resources>

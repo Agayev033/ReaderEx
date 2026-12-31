@@ -20,8 +20,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     ReadingSessionEntity::class,
     DictionaryEntryEntity::class,
     ChapterTranslationEntity::class,
+    NotebookEntity::class,
   ],
-  version = 3,
+  version = 4,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,6 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
   abstract fun readingSessionDao(): ReadingSessionDao
   abstract fun dictionaryDao(): DictionaryDao
   abstract fun chapterTranslationDao(): ChapterTranslationDao
+  abstract fun notebookDao(): NotebookDao
 
   companion object {
     val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -82,6 +84,26 @@ abstract class AppDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `notebooks` (
+            `id` TEXT NOT NULL,
+            `bookId` TEXT,
+            `title` TEXT NOT NULL,
+            `markdownContent` TEXT NOT NULL,
+            `inkStrokesJson` TEXT NOT NULL,
+            `createdAtMs` INTEGER NOT NULL,
+            `updatedAtMs` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_notebooks_bookId` ON `notebooks` (`bookId`)")
+      }
+    }
+
     @Volatile private var instance: AppDatabase? = null
 
     fun get(context: Context): AppDatabase =
@@ -91,7 +113,7 @@ abstract class AppDatabase : RoomDatabase() {
           AppDatabase::class.java,
           "open_reader_local.db",
         )
-          .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
           .build()
           .also { instance = it }
       }

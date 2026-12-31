@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Библиотека</string>
+    <string name="nav_translator">Перевод</string>
+    <string name="nav_ai_studio">ИИ-студия</string>
+    <string name="nav_vocab">Словарь</string>
+    <string name="nav_stats">Статистика</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="cd_import_book">Импортировать файл книги</string>
+    <string name="cd_search">Поиск</string>
+    <string name="cd_back">Назад</string>
+    <string name="cd_tts_play">Начать озвучивание</string>
+    <string name="cd_tts_pause">Пауза озвучивания</string>
+    <string name="cd_tts_stop">Остановить озвучивание</string>
+    <string name="cd_add_annotation">Добавить выделение или заметку</string>
+    <string name="cd_toggle_bookmark">Переключить закладку</string>
+    <string name="cd_opds_catalog">Открыть каталог OPDS</string>
+    <string name="cd_favorite">Добавить в избранное</string>
+    <string name="cd_delete">Удалить</string>
+    <string name="cd_toc">Содержание</string>
+    <string name="cd_reader_settings">Настройки оформления чтения</string>
+    <string name="cd_empty_library_art">Минималистичная иллюстрация книжной полки с книгами, чашкой чая и блокнотом</string>
+    <string name="consent_title">Подтвердить внешнюю передачу</string>
+    <string name="consent_cancel">Отмена</string>
+    <string name="consent_allow">Разрешить один раз</string>
+    <string name="privacy_local_only">Только локально</string>
+    <string name="privacy_cloud">Облачный провайдер</string>
+</resources>

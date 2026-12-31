@@ -136,7 +136,9 @@ object ExportManager {
     val salt = Base64.decode(obj.getString("salt"), Base64.NO_WRAP)
     val iv = Base64.decode(obj.getString("iv"), Base64.NO_WRAP)
     val ciphertext = Base64.decode(obj.getString("ciphertext"), Base64.NO_WRAP)
-    val key = deriveKey(passphrase, salt, obj.optInt("iterations", ITERATIONS))
+    val iterations = obj.optInt("iterations", ITERATIONS)
+    require(iterations in 10_000..1_000_000) { "Unsupported backup key derivation parameters" }
+    val key = deriveKey(passphrase, salt, iterations)
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
     return String(cipher.doFinal(ciphertext), Charsets.UTF_8)

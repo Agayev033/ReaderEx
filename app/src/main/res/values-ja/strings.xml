@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">ライブラリ</string>
+    <string name="nav_translator">翻訳</string>
+    <string name="nav_ai_studio">AIスタジオ</string>
+    <string name="nav_vocab">単語帳</string>
+    <string name="nav_stats">統計</string>
+    <string name="nav_settings">設定</string>
+    <string name="cd_import_book">書籍ファイルをインポート</string>
+    <string name="cd_search">検索</string>
+    <string name="cd_back">戻る</string>
+    <string name="cd_tts_play">読み上げを開始</string>
+    <string name="cd_tts_pause">読み上げを一時停止</string>
+    <string name="cd_tts_stop">読み上げを停止</string>
+    <string name="cd_add_annotation">ハイライトやメモを追加</string>
+    <string name="cd_toggle_bookmark">ブックマークを切り替え</string>
+    <string name="cd_opds_catalog">OPDS カタログを開く</string>
+    <string name="cd_favorite">お気に入りを切り替え</string>
+    <string name="cd_delete">削除</string>
+    <string name="cd_toc">目次</string>
+    <string name="cd_reader_settings">リーダーの表示設定</string>
+    <string name="cd_empty_library_art">本とティーカップとノートがあるシンプルな本棚のイラスト</string>
+    <string name="consent_title">外部送信の確認</string>
+    <string name="consent_cancel">キャンセル</string>
+    <string name="consent_allow">今回のみ許可</string>
+    <string name="privacy_local_only">ローカル専用</string>
+    <string name="privacy_cloud">クラウド</string>
+</resources>

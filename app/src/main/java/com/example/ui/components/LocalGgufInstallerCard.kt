@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ai.InstalledGgufModel
 import com.example.data.ai.LocalModelManager
 import com.example.data.ai.ModelInstallProgress
+import com.example.ui.state.LocalAppStrings
 
 /**
  * Local GGUF Model Installer & Manager UI card.
@@ -49,23 +50,21 @@ fun LocalGgufInstallerCard(
   activeModelId: String?,
   progress: ModelInstallProgress,
   availableStorageBytes: Long,
+  nativeRuntimeAvailable: Boolean = com.example.data.ai.NativeLlamaBridge.isAvailable(),
   onInstallLocalFileClick: () -> Unit,
   onDownloadUrl: (url: String, displayName: String, expectedSha256: String) -> Unit,
   onCancelInstall: () -> Unit,
   onSelectActiveModel: (String) -> Unit,
+  onActivateForAi: (InstalledGgufModel) -> Unit = { onSelectActiveModel(it.id) },
   onDeleteModel: (InstalledGgufModel) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val appStrings = LocalAppStrings.current
   var showUrlDialog by remember { mutableStateOf(false) }
   var pendingDelete by remember { mutableStateOf<InstalledGgufModel?>(null) }
   val totalInstalledBytes = remember(installedModels) { installedModels.sumOf { it.sizeBytes } }
 
-  Card(
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    shape = RoundedCornerShape(16.dp),
-    modifier = modifier.fillMaxWidth().testTag("local_gguf_installer_card"),
-  ) {
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  ComfortSectionCard(modifier = modifier.testTag("local_gguf_installer_card")) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -78,7 +77,11 @@ fun LocalGgufInstallerCard(
         )
       }
       Text(
-        "Install and SHA-256 verify .gguf weights inside app-private storage (ready for Ollama, llama-server, or Hyoukan workflows). In-app neural inference is not yet enabled — it requires the native llama.cpp + Vulkan NDK build.",
+        if (nativeRuntimeAvailable) {
+          "In-app llama.cpp JNI runtime is active! Downloaded .gguf models run directly offline inside AI Studio and Book Translator."
+        } else {
+          "Download & SHA-256 verify .gguf weights directly inside the app. In-app neural inference auto-activates once the GitHub NDK build's libreaderex_llama.so is bundled, or connect local llama-server (127.0.0.1:8080)."
+        },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -204,16 +207,17 @@ fun LocalGgufInstallerCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                TextButton(
-                  onClick = { onSelectActiveModel(model.id) },
-                  enabled = !isActive,
-                  modifier = Modifier.testTag("activate_gguf_${model.id}"),
-                ) {
-                  if (isActive) {
-                    Icon(Icons.Outlined.CheckCircle, contentDescription = null)
-                    Text(" Active")
-                  } else {
-                    Text("Set Active")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                  TextButton(
+                    onClick = { onActivateForAi(model) },
+                    modifier = Modifier.testTag("activate_gguf_${model.id}"),
+                  ) {
+                    if (isActive) {
+                      Icon(Icons.Outlined.CheckCircle, contentDescription = null)
+                      Text(" ${appStrings.settingsGgufActiveAi}")
+                    } else {
+                      Text(appStrings.settingsGgufUseAi)
+                    }
                   }
                 }
                 IconButton(
@@ -227,7 +231,6 @@ fun LocalGgufInstallerCard(
           }
         }
       }
-    }
   }
 
   if (showUrlDialog) {

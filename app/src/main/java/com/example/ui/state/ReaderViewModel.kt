@@ -70,6 +70,8 @@ data class ReaderAppearance(
   val fontFamilyCss: String = "Georgia, serif",
   val writingMode: String = "LTR",
   val paginatedMode: Boolean = false,
+  val readingRulerEnabled: Boolean = false,
+  val bionicReadingEnabled: Boolean = false,
   val useCustomColors: Boolean = false,
   val customBgHex: String = "#FBF7EF",
   val customFgHex: String = "#1E1C18",
@@ -193,6 +195,9 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
   private val _availableStorageBytes = MutableStateFlow(LocalModelManager.availableStorageBytes(app))
   val availableStorageBytes: StateFlow<Long> = _availableStorageBytes.asStateFlow()
 
+  private val _appLanguageCode = MutableStateFlow(AppLanguageStore.loadSavedLanguageCode(app))
+  val appLanguageCode: StateFlow<String> = _appLanguageCode.asStateFlow()
+
   private val _webDavConfig = MutableStateFlow(
     WebDavSyncClient.loadConfig(app, repository.credentials.hasSecret(WebDavSyncClient.CREDENTIAL_ID))
   )
@@ -204,11 +209,42 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
   private var fullBookJob: Job? = null
   private var modelInstallJob: Job? = null
 
+  val coordinator: SyncAndSpeechCoordinator by lazy {
+    SyncAndSpeechCoordinator(
+      app = getApplication(),
+      scope = viewModelScope,
+      repository = repository,
+      ttsManager = ttsManager,
+      onBanner = { msg -> _bannerMessage.value = msg },
+      onRestorePreview = { env, pass -> prepareBackupRestorePreview(env, pass) },
+      buildEncryptedBackup = { pass -> buildEncryptedBackup(pass) },
+    )
+  }
+
   val deviceRamMb: Long by lazy {
     val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     val memInfo = ActivityManager.MemoryInfo()
     am?.getMemoryInfo(memInfo)
     if (memInfo.totalMem > 0) memInfo.totalMem / (1024L * 1024L) else 8_192L
+  }
+
+  val deviceSpecProfile: com.example.data.ai.DeviceSpecProfile
+    get() = com.example.data.ai.RecommendedGgufCatalog.inspectDeviceSpecs(
+      context = getApplication(),
+      ramMb = deviceRamMb,
+      freeStorageBytes = _availableStorageBytes.value,
+    )
+
+  fun setAppLanguage(code: String) {
+    val app = getApplication<Application>()
+    AppLanguageStore.saveLanguageCode(app, code)
+    _appLanguageCode.value = AppLanguageStore.loadSavedLanguageCode(app)
+    val resolved = AppLanguageCatalog.resolveEffectiveCode(_appLanguageCode.value)
+    if (resolved != "en") {
+      _translateTargetLang.value = resolved
+    }
+    val label = AppLanguageCatalog.findByCode(_appLanguageCode.value)?.nativeName ?: "System"
+    _bannerMessage.value = "App language: $label"
   }
 
   val ttsState: StateFlow<TtsUiState> = ttsManager.state
@@ -405,7 +441,12 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun saveChapterPosition(bookId: String, chapterIndex: Int, scroll: Float = 0f) {
-    viewModelScope.launch { repository.updatePosition(bookId, chapterIndex, scroll) }
+    viewModelScope.launch {
+      repository.updatePosition(bookId, chapterIndex, scroll)
+      books.value.firstOrNull { it.id == bookId }?.let { b ->
+        coordinator.syncKoReaderProgress(b.copy(currentChapter = chapterIndex))
+      }
+    }
   }
 
   fun savePdfPage(bookId: String, page: Int) {
@@ -485,9 +526,16 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     viewModelScope.launch {
       runCatching {
         val app = getApplication<Application>()
-        val raw = app.contentResolver.openInputStream(uri)?.use { it.bufferedReader(Charsets.UTF_8).readText() }
+        val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
           ?: error("Could not read flashcard file.")
-        repository.importVocabRaw(raw).getOrThrow()
+        val resolvedLang = AppLanguageCatalog.resolveEffectiveCode(_appLanguageCode.value)
+        val cards = com.example.data.repository.AnkiDeckParser.parseBytes(
+          context = app,
+          bytes = bytes,
+          sourceLang = "en",
+          targetLang = resolvedLang,
+        ).getOrThrow()
+        repository.importVocabCards(cards)
       }.fold(
         onSuccess = { count ->
           _bannerMessage.value = if (count > 0) "Imported $count new flashcards." else "No new cards found (duplicates skipped)."
@@ -739,10 +787,13 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
   fun askBook(question: String, provider: AiProviderEntity?, bookOverride: BookEntity? = null) {
     val q = question.trim()
     if (q.isEmpty()) return
-    val book = bookOverride ?: books.value.firstOrNull { it.id == _aiSelectedBookId.value }
+    val book = bookOverride ?: books.value.firstOrNull { it.id == _aiSelectedBookId.value } ?: books.value.firstOrNull()
     if (book == null) {
       _aiError.value = "Import and select a book first."
       return
+    }
+    if (_aiSelectedBookId.value != book.id) {
+      _aiSelectedBookId.value = book.id
     }
     _aiError.value = null
     viewModelScope.launch {
@@ -799,7 +850,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
             )
           },
           onFailure = { err ->
-            repository.logPrivacyEvent(provider, "ask_book", book.title, userPrompt.length.toLong(), "ERROR")
+            repository.logPrivacyEvent(provider, "ask_book", book.title, userPrompt.toByteArray(Charsets.UTF_8).size.toLong(), "ERROR")
             _aiError.value = err.message ?: "Provider request failed"
           }
         )
@@ -895,17 +946,45 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
-  fun loadOpdsFeed(url: String) {
-    _opdsState.value = _opdsState.value.copy(currentUrl = url, isLoading = true, error = null)
+  fun updateOpdsAuth(allowLoopbackHttp: Boolean, username: String, password: String) {
+    _opdsState.value = _opdsState.value.copy(
+      allowLoopbackHttp = allowLoopbackHttp,
+      username = username,
+      password = password,
+    )
+  }
+
+  fun goBackOpds() {
+    val cur = _opdsState.value
+    val prev = cur.history.lastOrNull() ?: return
+    _opdsState.value = cur.copy(history = cur.history.dropLast(1))
+    loadOpdsFeed(prev, recordHistory = false)
+  }
+
+  fun loadOpdsFeed(url: String, recordHistory: Boolean = true) {
+    val prevState = _opdsState.value
+    val nextHistory = if (recordHistory && prevState.feed != null && prevState.currentUrl.isNotBlank() && prevState.currentUrl != url) {
+      (prevState.history + prevState.currentUrl).takeLast(12)
+    } else {
+      prevState.history
+    }
+    _opdsState.value = prevState.copy(currentUrl = url, history = nextHistory, isLoading = true, error = null)
     viewModelScope.launch {
-      val res = opdsClient.fetchFeed(url)
+      val s = _opdsState.value
+      val isLocal = s.allowLoopbackHttp && (url.contains("127.0.0.1") || url.contains("localhost"))
+      val res = opdsClient.fetchFeed(
+        rawUrl = url,
+        username = s.username,
+        password = s.password,
+        allowLoopbackHttp = s.allowLoopbackHttp,
+      )
       res.fold(
         onSuccess = { (feed, bytes) ->
-          repository.logNetworkEvent("opds", "OPDS Catalog", false, "opds_feed", feed.title, bytes, "OK")
+          repository.logNetworkEvent("opds", "OPDS Catalog", isLocal, "opds_feed", feed.title, bytes, "OK")
           _opdsState.value = _opdsState.value.copy(isLoading = false, feed = feed, error = null)
         },
         onFailure = { err ->
-          repository.logNetworkEvent("opds", "OPDS Catalog", false, "opds_feed", url.take(64), 0L, "ERROR")
+          repository.logNetworkEvent("opds", "OPDS Catalog", isLocal, "opds_feed", url.take(64), 0L, "ERROR")
           _opdsState.value = _opdsState.value.copy(isLoading = false, error = err.message ?: "Failed to load catalog.")
         }
       )
@@ -917,11 +996,19 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     viewModelScope.launch {
       val app = getApplication<Application>()
       val temp = File.createTempFile("opds_", ".${link.formatLabel.lowercase()}", app.cacheDir)
+      val s = _opdsState.value
+      val isLocal = s.allowLoopbackHttp && (link.href.contains("127.0.0.1") || link.href.contains("localhost"))
       try {
-        val dl = opdsClient.downloadBookToFile(link.href, temp)
+        val dl = opdsClient.downloadBookToFile(
+          rawUrl = link.href,
+          destFile = temp,
+          username = s.username,
+          password = s.password,
+          allowLoopbackHttp = s.allowLoopbackHttp,
+        )
         dl.fold(
           onSuccess = { bytes ->
-            repository.logNetworkEvent("opds", "OPDS Catalog", false, "opds_download", entry.title, bytes, "OK")
+            repository.logNetworkEvent("opds", "OPDS Catalog", isLocal, "opds_download", entry.title, bytes, "OK")
             when (val res = repository.importOpdsBookFile(temp, entry.title, entry.author, link.formatLabel)) {
               is ImportResult.Success -> _bannerMessage.value = "Downloaded \"${res.book.title}\" (${res.book.format})."
               is ImportResult.Duplicate -> _bannerMessage.value = "Already in library: \"${res.existingTitle}\"."
@@ -929,7 +1016,7 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
             }
           },
           onFailure = { err ->
-            repository.logNetworkEvent("opds", "OPDS Catalog", false, "opds_download", entry.title, 0L, "ERROR")
+            repository.logNetworkEvent("opds", "OPDS Catalog", isLocal, "opds_download", entry.title, 0L, "ERROR")
             _opdsState.value = _opdsState.value.copy(error = err.message ?: "Download failed.")
           }
         )
@@ -1074,9 +1161,11 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         onSuccess = { model ->
           repository.logNetworkEvent("gguf_installer", "GGUF HTTPS Download", false, "model_download", model.displayName, model.sizeBytes, "OK")
           _installedModels.value = LocalModelManager.loadInstalled(app)
-          _activeModelId.value = LocalModelManager.loadActiveModelId(app)
+          LocalModelManager.setActiveModelId(app, model.id)
+          _activeModelId.value = model.id
+          repository.activateLocalGgufProvider(model, com.example.data.ai.NativeLlamaBridge.isAvailable())
           _modelInstallProgress.value = ModelInstallProgress()
-          _bannerMessage.value = "Downloaded & verified \"${model.displayName}\"."
+          _bannerMessage.value = "Downloaded & ready: \"${model.displayName}\"."
         },
         onFailure = { err ->
           if (err is CancellationException) {
@@ -1101,6 +1190,21 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     val app = getApplication<Application>()
     LocalModelManager.setActiveModelId(app, modelId)
     _activeModelId.value = modelId
+  }
+
+  fun activateGgufForAi(model: InstalledGgufModel) {
+    val app = getApplication<Application>()
+    LocalModelManager.setActiveModelId(app, model.id)
+    _activeModelId.value = model.id
+    viewModelScope.launch {
+      val nativeReady = com.example.data.ai.NativeLlamaBridge.isAvailable()
+      repository.activateLocalGgufProvider(model, nativeReady)
+      _bannerMessage.value = if (nativeReady) {
+        "Active AI model set to \"${model.displayName}\" (in-app llama.cpp JNI)."
+      } else {
+        "Selected \"${model.displayName}\". Add libreaderex_llama.so from GitHub Actions or run local llama-server to generate."
+      }
+    }
   }
 
   fun deleteInstalledModel(model: InstalledGgufModel) {

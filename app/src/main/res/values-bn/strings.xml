@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">লাইব্রেরি</string>
+    <string name="nav_translator">অনুবাদ</string>
+    <string name="nav_ai_studio">এআই স্টুডিও</string>
+    <string name="nav_vocab">শব্দভাণ্ডার</string>
+    <string name="nav_stats">পরিসংখ্যান</string>
+    <string name="nav_settings">সেটিংস</string>
+    <string name="cd_import_book">বই ফাইল আমদানি করুন</string>
+    <string name="cd_search">অনুসন্ধান</string>
+    <string name="cd_back">ফিরে যান</string>
+    <string name="cd_tts_play">পাঠ শুরু করুন</string>
+    <string name="cd_tts_pause">পাঠ থামান</string>
+    <string name="cd_tts_stop">পাঠ বন্ধ করুন</string>
+    <string name="cd_add_annotation">হাইলাইট বা নোট যোগ করুন</string>
+    <string name="cd_toggle_bookmark">বুকমার্ক পরিবর্তন করুন</string>
+    <string name="cd_opds_catalog">OPDS ক্যাটালগ খুলুন</string>
+    <string name="cd_favorite">পছন্দের তালিকা পরিবর্তন</string>
+    <string name="cd_delete">মুছে ফেলুন</string>
+    <string name="cd_toc">সূচিপত্র</string>
+    <string name="cd_reader_settings">পাঠকের দৃশ্যপট সেটিংস</string>
+    <string name="cd_empty_library_art">বই, চায়ের কাপ এবং নোটবুকসহ বইয়ের তাকের চিত্র</string>
+    <string name="consent_title">বহির্গামী প্রেরণ নিশ্চিত করুন</string>
+    <string name="consent_cancel">বাতিল</string>
+    <string name="consent_allow">একবার অনুমতি দিন</string>
+    <string name="privacy_local_only">শুধুই স্থানীয়</string>
+    <string name="privacy_cloud">ক্লাউড প্রদানকারী</string>
+</resources>

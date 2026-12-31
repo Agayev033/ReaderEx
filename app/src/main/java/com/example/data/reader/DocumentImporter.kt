@@ -117,82 +117,93 @@ class DocumentImporter(private val context: Context) {
     var totalPages = 1
     val parsedChapters: List<ParsedChapter>
 
-    when (format) {
-      "EPUB" -> {
-        val parsed = EpubParser.parse(destFile, fallbackTitle)
-        title = parsed.title
-        author = overrideAuthor ?: parsed.author
-        parsedChapters = parsed.chapters
-        totalPages = parsedChapters.size
-      }
-      "PDF" -> {
-        totalPages = runCatching {
-          ParcelFileDescriptor.open(destFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { it.pageCount.coerceAtLeast(1) }
+    try {
+      when (format) {
+        "EPUB" -> {
+          val parsed = EpubParser.parse(destFile, fallbackTitle)
+          title = parsed.title
+          author = overrideAuthor ?: parsed.author
+          parsedChapters = parsed.chapters
+          totalPages = parsedChapters.size
+        }
+        "PDF" -> {
+          totalPages = runCatching {
+            ParcelFileDescriptor.open(destFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+              PdfRenderer(pfd).use { it.pageCount.coerceAtLeast(1) }
+            }
+          }.getOrElse {
+            destFile.delete()
+            return ImportResult.Failure("Invalid or password-protected PDF file.")
           }
-        }.getOrElse {
-          destFile.delete()
-          return ImportResult.Failure("Invalid or password-protected PDF file.")
-        }
-        parsedChapters = listOf(
-          ParsedChapter(
-            spineIndex = 0,
-            title = "PDF Document ($totalPages pages)",
-            sanitizedHtml = "",
-            plainText = "PDF document: $title ($totalPages pages). Use PDF view for page-by-page reading. Offline OCR is scheduled for Phase 7.",
-            wordCount = 0,
+          parsedChapters = listOf(
+            ParsedChapter(
+              spineIndex = 0,
+              title = "PDF Document ($totalPages pages)",
+              sanitizedHtml = "",
+              plainText = "PDF document: $title ($totalPages pages). Use PDF view for page-by-page reading or tap OCR in the toolbar.",
+              wordCount = 0,
+            )
           )
-        )
-      }
-      "FB2" -> {
-        val parsed = Fb2Parser.parse(destFile, fallbackTitle)
-        title = parsed.title
-        author = overrideAuthor ?: parsed.author
-        parsedChapters = parsed.chapters
-        totalPages = parsedChapters.size
-      }
-      "CBZ" -> {
-        val pages = runCatching { CbzParser.listPageEntries(destFile) }.getOrElse {
-          destFile.delete()
-          return ImportResult.Failure("Invalid CBZ comic archive: ${it.message}")
         }
-        if (pages.isEmpty()) {
-          destFile.delete()
-          return ImportResult.Failure("CBZ archive contains no supported images (JPG/PNG/WebP/GIF).")
+        "FB2" -> {
+          val parsed = Fb2Parser.parse(destFile, fallbackTitle)
+          title = parsed.title
+          author = overrideAuthor ?: parsed.author
+          parsedChapters = parsed.chapters
+          totalPages = parsedChapters.size
         }
-        totalPages = pages.size
-        parsedChapters = listOf(
-          ParsedChapter(
-            spineIndex = 0,
-            title = "Comic ($totalPages pages)",
-            sanitizedHtml = "",
-            plainText = "CBZ comic archive: $title ($totalPages pages).",
-            wordCount = 0,
-          )
-        )
-      }
-      "HTML", "XHTML" -> {
-        val raw = destFile.readText(Charsets.UTF_8)
-        val sanitized = ArchiveSanitizer.sanitizeHtml(raw)
-        val plain = ArchiveSanitizer.htmlToPlainText(raw)
-        val wc = countWords(plain)
-        parsedChapters = listOf(ParsedChapter(0, title, sanitized, plain, wc))
-      }
-      else -> {
-        val raw = destFile.readText(Charsets.UTF_8)
-        val chapters = splitMarkdownOrText(raw, fallbackTitle)
-        if (format == "TXT" && chapters.isNotEmpty()) {
-          val firstLine = raw.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
-          if (firstLine != null && firstLine.startsWith("# ")) {
-            title = firstLine.removePrefix("# ").trim()
+        "CBZ" -> {
+          val pages = runCatching { CbzParser.listPageEntries(destFile) }.getOrElse {
+            destFile.delete()
+            return ImportResult.Failure("Invalid CBZ comic archive: ${it.message}")
           }
+          if (pages.isEmpty()) {
+            destFile.delete()
+            return ImportResult.Failure("CBZ archive contains no supported images (JPG/PNG/WebP/GIF).")
+          }
+          totalPages = pages.size
+          parsedChapters = listOf(
+            ParsedChapter(
+              spineIndex = 0,
+              title = "Comic ($totalPages pages)",
+              sanitizedHtml = "",
+              plainText = "CBZ comic archive: $title ($totalPages pages).",
+              wordCount = 0,
+            )
+          )
         }
-        parsedChapters = chapters
+        "HTML", "XHTML" -> {
+          require(destFile.length() <= ArchiveSanitizer.MAX_SINGLE_ENTRY_BYTES) {
+            "HTML file exceeds 20 MB size limit."
+          }
+          val raw = destFile.readText(Charsets.UTF_8)
+          val sanitized = ArchiveSanitizer.sanitizeHtml(raw)
+          val plain = ArchiveSanitizer.htmlToPlainText(raw)
+          val wc = countWords(plain)
+          parsedChapters = listOf(ParsedChapter(0, title, sanitized, plain, wc))
+        }
+        else -> {
+          require(destFile.length() <= ArchiveSanitizer.MAX_SINGLE_ENTRY_BYTES) {
+            "Text file exceeds 20 MB size limit."
+          }
+          val raw = destFile.readText(Charsets.UTF_8)
+          val chapters = splitMarkdownOrText(raw, fallbackTitle)
+          if (format == "TXT" && chapters.isNotEmpty()) {
+            val firstLine = raw.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
+            if (firstLine != null && firstLine.startsWith("# ")) {
+              title = firstLine.removePrefix("# ").trim()
+            }
+          }
+          parsedChapters = chapters
+        }
       }
+    } catch (t: Throwable) {
+      destFile.delete()
+      throw t
     }
 
     val totalWords = parsedChapters.sumOf { it.wordCount }
-    val accent = accentPalette[kotlin.math.abs(title.hashCode()) % accentPalette.size]
+    val accent = accentPalette[(title.hashCode() and 0x7FFFFFFF) % accentPalette.size]
     val book = BookEntity(
       id = bookId,
       title = title,
@@ -267,7 +278,7 @@ class DocumentImporter(private val context: Context) {
     ext == "epub" || mime.contains("epub") -> "EPUB"
     ext == "pdf" || mime.contains("pdf") -> "PDF"
     ext == "fb2" || mime.contains("fictionbook") -> "FB2"
-    ext == "cbz" || mime.contains("comicbook+zip") -> "CBZ"
+    ext == "cbz" || mime.contains("comicbook+zip") || mime.contains("cbz") -> "CBZ"
     ext == "html" || ext == "htm" || ext == "xhtml" || mime.contains("html") -> "HTML"
     ext == "md" || ext == "markdown" -> "MD"
     else -> "TXT"

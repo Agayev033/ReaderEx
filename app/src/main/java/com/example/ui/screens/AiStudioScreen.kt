@@ -1,13 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -27,8 +28,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +45,10 @@ import com.example.data.ai.SpoilerMode
 import com.example.data.db.AiProviderEntity
 import com.example.data.db.BookEntity
 import com.example.data.db.ChatMessageEntity
+import com.example.ui.components.ComfortSectionCard
+import com.example.ui.components.SanctuaryHeader
 import com.example.ui.components.StatusPill
+import com.example.ui.state.LocalAppStrings
 
 @Composable
 fun AiStudioScreen(
@@ -61,8 +67,9 @@ fun AiStudioScreen(
   onClearChat: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val appStrings = LocalAppStrings.current
   var prompt by remember { mutableStateOf("") }
-  androidx.compose.runtime.LaunchedEffect(prefillPrompt) {
+  LaunchedEffect(prefillPrompt) {
     if (prefillPrompt.isNotBlank()) {
       prompt = prefillPrompt
       onPrefillConsumed()
@@ -73,38 +80,36 @@ fun AiStudioScreen(
   val activeProvider = aiProviders.firstOrNull { it.id == selectedProviderId }
   val selectedBook = books.firstOrNull { it.id == selectedBookId } ?: books.firstOrNull()
 
-  val quickPrompts = listOf(
-    "Summarize this chapter",
-    "Explain key ideas",
-    "List characters mentioned",
-    "Create 3 study quiz questions",
-    "Extract vocabulary to learn",
-  )
+  val quickPrompts = remember(appStrings) {
+    listOf(
+      appStrings.aiPromptSummarize,
+      appStrings.aiPromptExplain,
+      appStrings.aiPromptCharacters,
+      appStrings.aiPromptQuiz,
+      appStrings.aiPromptVocab,
+    )
+  }
 
   Column(
     modifier = modifier
       .fillMaxSize()
-      .widthIn(max = 760.dp),
+      .widthIn(max = 820.dp),
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+      modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column {
-          Text("AI Studio", style = MaterialTheme.typography.displayLarge)
-          Text("Spoiler-aware Ask This Book with verified citations", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (selectedBook != null && messages.isNotEmpty()) {
-          IconButton(onClick = { onClearChat(selectedBook.id) }, modifier = Modifier.testTag("ai_clear_chat_button")) {
-            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Clear conversation")
+      SanctuaryHeader(
+        title = appStrings.aiStudioTitle,
+        subtitle = appStrings.aiStudioSubtitle,
+        trailingContent = {
+          if (selectedBook != null && messages.isNotEmpty()) {
+            IconButton(onClick = { onClearChat(selectedBook.id) }, modifier = Modifier.testTag("ai_clear_chat_button")) {
+              Icon(Icons.Outlined.DeleteOutline, contentDescription = appStrings.settingsClearLogs)
+            }
           }
-        }
-      }
+        },
+      )
 
       if (books.isNotEmpty()) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -118,12 +123,14 @@ fun AiStudioScreen(
         }
       }
 
-      Row(
+      LazyRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Text("Spoilers:", style = MaterialTheme.typography.labelLarge)
-        SpoilerMode.entries.forEach { mode ->
+        item {
+          Text(appStrings.aiSpoilers, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 2.dp))
+        }
+        items(SpoilerMode.entries) { mode ->
           FilterChip(
             selected = spoilerMode == mode,
             onClick = { onSelectSpoilerMode(mode) },
@@ -138,7 +145,7 @@ fun AiStudioScreen(
           FilterChip(
             selected = selectedProviderId == "local_rag_only",
             onClick = { selectedProviderId = "local_rag_only" },
-            label = { Text("On-device RAG Only") },
+            label = { Text(appStrings.aiOnDeviceRag) },
             modifier = Modifier.testTag("provider_local_rag_chip"),
           )
         }
@@ -157,6 +164,7 @@ fun AiStudioScreen(
     error?.let {
       Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).fillMaxWidth(),
       ) {
         Text(it, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
@@ -166,36 +174,30 @@ fun AiStudioScreen(
     LazyColumn(
       modifier = Modifier.weight(1f).fillMaxWidth(),
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       if (messages.isEmpty()) {
         item {
-          Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Try a grounded prompt", style = MaterialTheme.typography.titleMedium)
-              }
-              Text(
-                "Passages are retrieved strictly within your selected spoiler boundary (${spoilerMode.label}). External providers require explicit consent.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(quickPrompts) { qp ->
-                  FilterChip(
-                    selected = false,
-                    onClick = {
-                      prompt = qp
-                      onAsk(qp, activeProvider)
-                    },
-                    label = { Text(qp) },
-                  )
-                }
+          ComfortSectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+              Text(appStrings.aiTryPrompt, style = MaterialTheme.typography.titleMedium)
+            }
+            Text(
+              "${appStrings.aiStudioSubtitle} (${spoilerMode.label})",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(quickPrompts) { qp ->
+                FilterChip(
+                  selected = false,
+                  onClick = {
+                    prompt = qp
+                    onAsk(qp, activeProvider)
+                  },
+                  label = { Text(qp) },
+                )
               }
             }
           }
@@ -203,34 +205,49 @@ fun AiStudioScreen(
       } else {
         items(messages, key = { it.id }) { msg ->
           val isUser = msg.role == "user"
-          Card(
-            colors = CardDefaults.cardColors(
-              containerColor = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-            ),
-            shape = RoundedCornerShape(16.dp),
+          Box(
             modifier = Modifier.fillMaxWidth(),
+            contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart,
           ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(if (isUser) "You" else msg.providerLabel, style = MaterialTheme.typography.labelLarge)
-                if (!isUser) {
-                  StatusPill(
-                    text = msg.spoilerMode.replace('_', ' '),
-                    isLocal = msg.providerLabel.contains("RAG", ignoreCase = true) || msg.providerLabel.contains("Local", ignoreCase = true),
+            Card(
+              colors = CardDefaults.cardColors(
+                containerColor = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+              ),
+              shape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = if (isUser) 18.dp else 6.dp,
+                bottomEnd = if (isUser) 6.dp else 18.dp,
+              ),
+              border = BorderStroke(
+                1.dp,
+                if (isUser) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+              ),
+              modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth(0.92f),
+            ) {
+              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(if (isUser) appStrings.aiYou else msg.providerLabel, style = MaterialTheme.typography.labelLarge)
+                  if (!isUser) {
+                    StatusPill(
+                      text = msg.spoilerMode.replace('_', ' '),
+                      isLocal = msg.providerLabel.contains("RAG", ignoreCase = true) || msg.providerLabel.contains("Local", ignoreCase = true),
+                    )
+                  }
+                }
+                Text(msg.content, style = MaterialTheme.typography.bodyMedium)
+                if (msg.citationsSummary.isNotBlank()) {
+                  Text(
+                    "${appStrings.aiVerifiedSources}: ${msg.citationsSummary}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                   )
                 }
-              }
-              Text(msg.content, style = MaterialTheme.typography.bodyMedium)
-              if (msg.citationsSummary.isNotBlank()) {
-                Text(
-                  "Verified sources: ${msg.citationsSummary}",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.primary,
-                )
               }
             }
           }
@@ -238,30 +255,50 @@ fun AiStudioScreen(
       }
     }
 
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
+    Surface(
+      color = MaterialTheme.colorScheme.surfaceContainerLowest,
+      tonalElevation = 2.dp,
     ) {
-      OutlinedTextField(
-        value = prompt,
-        onValueChange = { prompt = it },
-        placeholder = { Text(if (selectedBook == null) "Import a book first…" else "Ask about \"${selectedBook.title}\"…") },
-        singleLine = true,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.weight(1f).testTag("ai_prompt_input"),
-      )
-      Spacer(Modifier.width(8.dp))
-      IconButton(
-        enabled = prompt.isNotBlank() && selectedBook != null && !isBusy,
-        onClick = {
-          onAsk(prompt, activeProvider)
-          prompt = ""
-        },
-        modifier = Modifier.testTag("ai_send_button"),
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send prompt", tint = MaterialTheme.colorScheme.primary)
+        OutlinedTextField(
+          value = prompt,
+          onValueChange = { prompt = it },
+          placeholder = {
+            Text(
+              if (selectedBook == null) appStrings.aiImportFirst else "${appStrings.aiAskPlaceholder} (${selectedBook.title})",
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(24.dp),
+          modifier = Modifier.weight(1f).testTag("ai_prompt_input"),
+        )
+        Spacer(Modifier.width(8.dp))
+        Surface(
+          color = if (prompt.isNotBlank() && selectedBook != null && !isBusy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+          shape = RoundedCornerShape(999.dp),
+        ) {
+          IconButton(
+            enabled = prompt.isNotBlank() && selectedBook != null && !isBusy,
+            onClick = {
+              onAsk(prompt, activeProvider)
+              prompt = ""
+            },
+            modifier = Modifier.testTag("ai_send_button"),
+          ) {
+            Icon(
+              Icons.AutoMirrored.Rounded.Send,
+              contentDescription = appStrings.aiAskPlaceholder,
+              tint = if (prompt.isNotBlank() && selectedBook != null && !isBusy) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
       }
     }
   }

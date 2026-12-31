@@ -1,5 +1,6 @@
 package com.example.data.ai
 
+import android.content.Context
 import com.example.data.db.AiProviderEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,6 +11,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 data class AiCallResult(
@@ -22,7 +24,9 @@ data class AiCallResult(
  * Multi-provider HTTP client for AI chat, OpenCode (dual-mode Cloud Inference + Local `opencode serve`),
  * and translation services. Zero hidden requests; credentials read from Keystore on demand only.
  */
-class AiNetworkClient {
+class AiNetworkClient(
+  private val appContext: Context? = null,
+) {
   private val jsonMedia = "application/json; charset=utf-8".toMediaType()
   private val client = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
@@ -40,6 +44,7 @@ class AiNetworkClient {
     runCatching {
       val base = provider.endpointUrl.trimEnd('/')
       when (provider.adapterType) {
+        "NATIVE_LLAMA" -> callNativeLlama(provider.endpointUrl, systemPrompt, userPrompt, start)
         "CLAUDE" -> callAnthropic(base, provider.modelName, secretKey, systemPrompt, userPrompt, start)
         "GEMINI" -> callGemini(base, provider.modelName, secretKey, systemPrompt, userPrompt, start)
         "OPENCODE_LOCAL" -> callOpenCodeLocalServe(base, secretKey, systemPrompt, userPrompt, start)
@@ -92,6 +97,37 @@ class AiNetworkClient {
       }
     }
 
+  private suspend fun callNativeLlama(
+    modelPath: String,
+    systemPrompt: String,
+    userPrompt: String,
+    startMs: Long,
+  ): AiCallResult {
+    if (!NativeLlamaBridge.isAvailable()) {
+      error(NativeLlamaBridge.runtimeStatusLabel())
+    }
+    val resolvedPath = if (modelPath.startsWith("active://") && appContext != null) {
+      val activeId = LocalModelManager.loadActiveModelId(appContext)
+      val installed = LocalModelManager.loadInstalled(appContext)
+      val match = installed.firstOrNull { it.id == activeId } ?: installed.firstOrNull()
+      match?.filePath ?: error("No installed GGUF model selected.")
+    } else modelPath
+    val res = NativeLlamaBridge.generateChat(
+      modelFile = File(resolvedPath),
+      systemPrompt = systemPrompt,
+      userPrompt = userPrompt,
+    ).getOrThrow()
+    return res.copy(latencyMs = System.currentTimeMillis() - startMs)
+  }
+
+  private fun utf8Length(text: String): Long = text.toByteArray(Charsets.UTF_8).size.toLong()
+
+  private fun extractApiError(rawBody: String): String? = runCatching {
+    val obj = JSONObject(rawBody)
+    obj.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+      ?: obj.optString("message").takeIf { it.isNotBlank() }
+  }.getOrNull()
+
   private fun callOllamaOrOpenAi(
     base: String,
     model: String,
@@ -117,10 +153,13 @@ class AiNetworkClient {
 
     client.newCall(reqBuilder.build()).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
-      if (!resp.isSuccessful) error("HTTP ${resp.code}: ${body.take(180)}")
+      if (!resp.isSuccessful) error("HTTP ${resp.code}: ${extractApiError(body) ?: body.take(180)}")
       val json = JSONObject(body)
-      val text = json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
-      return AiCallResult(text.trim(), payload.length.toLong(), System.currentTimeMillis() - startMs)
+      val choice = json.optJSONArray("choices")?.optJSONObject(0)
+        ?: error(extractApiError(body) ?: "Provider returned no completion choices.")
+      val text = choice.optJSONObject("message")?.optString("content").orEmpty()
+      if (text.isBlank()) error("Provider returned an empty response.")
+      return AiCallResult(text.trim(), utf8Length(payload), System.currentTimeMillis() - startMs)
     }
   }
 
@@ -148,9 +187,16 @@ class AiNetworkClient {
       .build()
     client.newCall(req).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
-      if (!resp.isSuccessful) error("HTTP ${resp.code}: ${body.take(180)}")
-      val content = JSONObject(body).getJSONArray("content").getJSONObject(0).getString("text")
-      return AiCallResult(content.trim(), payload.length.toLong(), System.currentTimeMillis() - startMs)
+      if (!resp.isSuccessful) error("HTTP ${resp.code}: ${extractApiError(body) ?: body.take(180)}")
+      val json = JSONObject(body)
+      val contentArr = json.optJSONArray("content")
+      val text = if (contentArr != null) {
+        (0 until contentArr.length())
+          .mapNotNull { contentArr.optJSONObject(it)?.optString("text")?.takeIf { t -> t.isNotBlank() } }
+          .joinToString("\n")
+      } else ""
+      if (text.isBlank()) error(extractApiError(body) ?: "Claude returned an empty response.")
+      return AiCallResult(text.trim(), utf8Length(payload), System.currentTimeMillis() - startMs)
     }
   }
 
@@ -163,8 +209,10 @@ class AiNetworkClient {
     startMs: Long,
   ): AiCallResult {
     if (key.isNullOrBlank()) error("Gemini API key is required.")
-    val m = model.ifBlank { "gemini-2.5-flash" }
-    val url = "$base/models/$m:generateContent"
+    val m = model.trim().ifBlank { "gemini-2.5-flash" }
+    require(!m.contains('/') && !m.contains('?') && !m.contains('#')) { "Invalid Gemini model identifier." }
+    val encodedModel = java.net.URLEncoder.encode(m, "UTF-8").replace("+", "%20")
+    val url = "$base/models/$encodedModel:generateContent"
     val payload = JSONObject().apply {
       put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
       put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
@@ -176,15 +224,20 @@ class AiNetworkClient {
       .build()
     client.newCall(req).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
-      if (!resp.isSuccessful) error("HTTP ${resp.code}: ${body.take(180)}")
-      val text = JSONObject(body)
-        .getJSONArray("candidates")
-        .getJSONObject(0)
-        .getJSONObject("content")
-        .getJSONArray("parts")
-        .getJSONObject(0)
-        .getString("text")
-      return AiCallResult(text.trim(), payload.length.toLong(), System.currentTimeMillis() - startMs)
+      if (!resp.isSuccessful) error("HTTP ${resp.code}: ${extractApiError(body) ?: body.take(180)}")
+      val json = JSONObject(body)
+      val blockReason = json.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+      val candidate = json.optJSONArray("candidates")?.optJSONObject(0)
+        ?: error(if (blockReason.isNotBlank()) "Gemini blocked prompt ($blockReason)." else "Gemini returned no candidates.")
+      val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
+      val text = if (parts != null) {
+        (0 until parts.length()).mapNotNull { parts.optJSONObject(it)?.optString("text") }.joinToString("")
+      } else ""
+      if (text.isBlank()) {
+        val finishReason = candidate.optString("finishReason")
+        error(if (finishReason.isNotBlank()) "Gemini produced no text ($finishReason)." else "Gemini returned an empty response.")
+      }
+      return AiCallResult(text.trim(), utf8Length(payload), System.currentTimeMillis() - startMs)
     }
   }
 
@@ -208,7 +261,9 @@ class AiNetworkClient {
     val sessionId = client.newCall(sessionReq).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
       if (!resp.isSuccessful) error("OpenCode session HTTP ${resp.code}: ${body.take(160)}")
-      JSONObject(body).getString("id")
+      val id = JSONObject(body).optString("id")
+      require(id.matches(Regex("^[A-Za-z0-9._-]{1,128}$"))) { "Invalid OpenCode session ID." }
+      id
     }
     val payload = JSONObject().apply {
       put("parts", JSONArray().put(JSONObject().put("type", "text").put("text", "$systemPrompt\n\n$userPrompt")))
@@ -222,13 +277,13 @@ class AiNetworkClient {
       val body = resp.body?.string().orEmpty()
       if (!resp.isSuccessful) error("OpenCode message HTTP ${resp.code}: ${body.take(160)}")
       val json = JSONObject(body)
-      val text = if (json.has("parts")) {
-        val arr = json.getJSONArray("parts")
+      val arr = json.optJSONArray("parts")
+      val text = if (arr != null) {
         (0 until arr.length()).mapNotNull { i ->
-          arr.getJSONObject(i).takeIf { it.optString("type") == "text" }?.optString("text")
+          arr.optJSONObject(i)?.takeIf { it.optString("type") == "text" }?.optString("text")
         }.joinToString("\n").ifBlank { body }
       } else body
-      return AiCallResult(text.trim(), payload.length.toLong(), System.currentTimeMillis() - startMs)
+      return AiCallResult(text.trim(), utf8Length(payload), System.currentTimeMillis() - startMs)
     }
   }
 
@@ -254,8 +309,9 @@ class AiNetworkClient {
     client.newCall(req).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
       if (!resp.isSuccessful) error("DeepL HTTP ${resp.code}: ${body.take(160)}")
-      val translated = JSONObject(body).getJSONArray("translations").getJSONObject(0).getString("text")
-      return AiCallResult(translated, payload.length.toLong(), System.currentTimeMillis() - startMs)
+      val translated = JSONObject(body).optJSONArray("translations")?.optJSONObject(0)?.optString("text")
+        ?: error("DeepL returned no translation.")
+      return AiCallResult(translated, utf8Length(payload), System.currentTimeMillis() - startMs)
     }
   }
 
@@ -275,15 +331,17 @@ class AiNetworkClient {
       put("format", "text")
     }.toString()
     val req = Request.Builder()
-      .url("$base?key=$key")
+      .url(base)
+      .header("x-goog-api-key", key)
       .post(payload.toRequestBody(jsonMedia))
       .build()
     client.newCall(req).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
-      if (!resp.isSuccessful) error("Google Translate HTTP ${resp.code}: ${body.take(160)}")
+      if (!resp.isSuccessful) error("Google Translate HTTP ${resp.code}: ${extractApiError(body) ?: body.take(160)}")
       val translated = JSONObject(body)
-        .getJSONObject("data").getJSONArray("translations").getJSONObject(0).getString("translatedText")
-      return AiCallResult(translated, payload.length.toLong(), System.currentTimeMillis() - startMs)
+        .optJSONObject("data")?.optJSONArray("translations")?.optJSONObject(0)?.optString("translatedText")
+        ?: error("Google Translate returned no translation.")
+      return AiCallResult(translated, utf8Length(payload), System.currentTimeMillis() - startMs)
     }
   }
 
@@ -296,17 +354,20 @@ class AiNetworkClient {
     startMs: Long,
   ): AiCallResult {
     if (key.isNullOrBlank()) error("Azure Translator API key is required.")
+    val encFrom = java.net.URLEncoder.encode(sourceLang.trim(), "UTF-8")
+    val encTo = java.net.URLEncoder.encode(targetLang.trim(), "UTF-8")
     val payload = JSONArray().put(JSONObject().put("Text", text)).toString()
     val req = Request.Builder()
-      .url("$base/translate?api-version=3.0&from=$sourceLang&to=$targetLang")
+      .url("$base/translate?api-version=3.0&from=$encFrom&to=$encTo")
       .header("Ocp-Apim-Subscription-Key", key)
       .post(payload.toRequestBody(jsonMedia))
       .build()
     client.newCall(req).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
       if (!resp.isSuccessful) error("Azure HTTP ${resp.code}: ${body.take(160)}")
-      val translated = JSONArray(body).getJSONObject(0).getJSONArray("translations").getJSONObject(0).getString("text")
-      return AiCallResult(translated, payload.length.toLong(), System.currentTimeMillis() - startMs)
+      val translated = JSONArray(body).optJSONObject(0)?.optJSONArray("translations")?.optJSONObject(0)?.optString("text")
+        ?: error("Azure Translator returned no translation.")
+      return AiCallResult(translated, utf8Length(payload), System.currentTimeMillis() - startMs)
     }
   }
 
@@ -332,8 +393,9 @@ class AiNetworkClient {
     client.newCall(req).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
       if (!resp.isSuccessful) error("Yandex HTTP ${resp.code}: ${body.take(160)}")
-      val translated = JSONObject(body).getJSONArray("translations").getJSONObject(0).getString("text")
-      return AiCallResult(translated, payload.length.toLong(), System.currentTimeMillis() - startMs)
+      val translated = JSONObject(body).optJSONArray("translations")?.optJSONObject(0)?.optString("text")
+        ?: error("Yandex Translate returned no translation.")
+      return AiCallResult(translated, utf8Length(payload), System.currentTimeMillis() - startMs)
     }
   }
 }

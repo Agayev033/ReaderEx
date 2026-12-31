@@ -40,6 +40,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +49,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ConsentDialog
@@ -60,7 +64,9 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatsScreen
 import com.example.ui.screens.TranslatorScreen
 import com.example.ui.screens.VocabularyScreen
+import com.example.ui.state.AppLanguageCatalog
 import com.example.ui.state.AppSection
+import com.example.ui.state.LocalAppStrings
 import com.example.ui.state.ReaderViewModel
 import com.example.ui.theme.OpenReaderTheme
 import kotlinx.coroutines.launch
@@ -75,12 +81,22 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       val darkOverride by viewModel.darkAppTheme.collectAsStateWithLifecycle()
+      val appLanguageCode by viewModel.appLanguageCode.collectAsStateWithLifecycle()
+      val appContext = LocalContext.current
+      val effectiveLang = AppLanguageCatalog.resolveEffectiveCode(appLanguageCode)
+      val appStrings = remember(effectiveLang) { AppLanguageCatalog.stringsFor(appContext, effectiveLang) }
+      val layoutDirection = if (AppLanguageCatalog.isRtl(effectiveLang)) LayoutDirection.Rtl else LayoutDirection.Ltr
       val isDark = darkOverride ?: isSystemInDarkTheme()
-      OpenReaderTheme(darkTheme = isDark) {
-        OpenReaderApp(
-          viewModel = viewModel,
-          isDarkTheme = isDark,
-        )
+      CompositionLocalProvider(
+        LocalAppStrings provides appStrings,
+        LocalLayoutDirection provides layoutDirection,
+      ) {
+        OpenReaderTheme(darkTheme = isDark) {
+          OpenReaderApp(
+            viewModel = viewModel,
+            isDarkTheme = isDark,
+          )
+        }
       }
     }
   }
@@ -158,6 +174,13 @@ private fun OpenReaderApp(
   val availableStorageBytes by viewModel.availableStorageBytes.collectAsStateWithLifecycle()
   val webDavConfig by viewModel.webDavConfig.collectAsStateWithLifecycle()
   val webDavBusy by viewModel.webDavBusy.collectAsStateWithLifecycle()
+  val appLanguageCode by viewModel.appLanguageCode.collectAsStateWithLifecycle()
+  val notebooks by viewModel.coordinator.allNotebooks.collectAsStateWithLifecycle()
+  val webLookupEntries by viewModel.coordinator.webLookupEntries.collectAsStateWithLifecycle()
+  val webLookupBusy by viewModel.coordinator.webLookupBusy.collectAsStateWithLifecycle()
+  val webLookupError by viewModel.coordinator.webLookupError.collectAsStateWithLifecycle()
+  val downloadingAnkiDeckId by viewModel.coordinator.downloadingAnkiDeckId.collectAsStateWithLifecycle()
+  val downloadingDictionaryId by viewModel.coordinator.downloadingDictionaryId.collectAsStateWithLifecycle()
 
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
@@ -186,7 +209,7 @@ private fun OpenReaderApp(
         runCatching {
           context.contentResolver.openOutputStream(uri)?.use { out ->
             out.write(content.toByteArray(Charsets.UTF_8))
-          }
+          } ?: error("Unable to open destination file.")
           snackbarHostState.showSnackbar("Saved file successfully.")
         }.onFailure {
           snackbarHostState.showSnackbar("Save failed: ${it.message}")
@@ -205,7 +228,7 @@ private fun OpenReaderApp(
         runCatching {
           context.contentResolver.openOutputStream(uri)?.use { out ->
             out.write(bytes)
-          }
+          } ?: error("Unable to open destination file.")
           snackbarHostState.showSnackbar("Saved translated EPUB successfully.")
         }.onFailure {
           snackbarHostState.showSnackbar("EPUB export failed: ${it.message}")
@@ -340,7 +363,7 @@ private fun OpenReaderApp(
     OpdsCatalogSheet(
       state = opdsState,
       onDismiss = { showOpdsSheet = false },
-      onLoadFeed = { url -> viewModel.loadOpdsFeed(url) },
+      onLoadFeed = { url, recordHistory -> viewModel.loadOpdsFeed(url, recordHistory = recordHistory) },
       onDownloadEntry = { entry, link -> viewModel.downloadOpdsEntry(entry, link) },
     )
   }
@@ -371,6 +394,11 @@ private fun OpenReaderApp(
       annotations = activeAnnotations,
       appearance = appearance,
       ttsState = ttsState,
+      snackbarHostState = snackbarHostState,
+      dictionaryQuery = dictionaryQuery,
+      dictionaryResults = dictionaryResults,
+      onDictionaryQueryChange = { viewModel.updateDictionaryQuery(it) },
+      onSaveVocab = { w, def, phon -> viewModel.addVocab(word = w, translation = def, phonetic = phon, bookTitle = activeBook.title) },
       onBack = { viewModel.closeBook() },
       onUpdateAppearance = { viewModel.updateAppearance(it) },
       onChangeChapter = { ch -> viewModel.saveChapterPosition(activeBook.id, ch) },
@@ -398,6 +426,16 @@ private fun OpenReaderApp(
     return
   }
 
+  val appStrings = LocalAppStrings.current
+  fun navLabel(s: AppSection): String = when (s) {
+    AppSection.LIBRARY -> appStrings.navLibrary
+    AppSection.TRANSLATOR -> appStrings.navTranslator
+    AppSection.AI_STUDIO -> appStrings.navAiStudio
+    AppSection.VOCABULARY -> appStrings.navVocab
+    AppSection.STATS -> appStrings.navStats
+    AppSection.SETTINGS -> appStrings.navSettings
+  }
+
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useRail = maxWidth >= 600.dp
 
@@ -409,16 +447,17 @@ private fun OpenReaderApp(
           NavigationBar(windowInsets = WindowInsets.navigationBars) {
             navItems.forEach { item ->
               val selected = section == item.section
+              val label = navLabel(item.section)
               NavigationBarItem(
                 selected = selected,
                 onClick = { viewModel.selectSection(item.section) },
                 icon = {
                   Icon(
                     if (selected) item.selectedIcon else item.unselectedIcon,
-                    contentDescription = item.section.label,
+                    contentDescription = label,
                   )
                 },
-                label = { Text(item.section.label) },
+                label = { Text(label) },
                 alwaysShowLabel = false,
                 modifier = Modifier.testTag("nav_${item.section.name.lowercase()}"),
               )
@@ -436,16 +475,17 @@ private fun OpenReaderApp(
           NavigationRail {
             navItems.forEach { item ->
               val selected = section == item.section
+              val label = navLabel(item.section)
               NavigationRailItem(
                 selected = selected,
                 onClick = { viewModel.selectSection(item.section) },
                 icon = {
                   Icon(
                     if (selected) item.selectedIcon else item.unselectedIcon,
-                    contentDescription = item.section.label,
+                    contentDescription = label,
                   )
                 },
-                label = { Text(item.section.label) },
+                label = { Text(label) },
                 modifier = Modifier.testTag("rail_${item.section.name.lowercase()}"),
               )
             }
@@ -544,18 +584,26 @@ private fun OpenReaderApp(
               vocabList = vocab,
               annotations = allAnnotations,
               books = books,
+              notebooks = notebooks,
               dictionaryCount = dictionaryCount,
               dictionaryQuery = dictionaryQuery,
               dictionaryResults = dictionaryResults,
+              webLookupEntries = webLookupEntries,
+              webLookupBusy = webLookupBusy,
+              webLookupError = webLookupError,
               onAddVocab = { w, t, ctx -> viewModel.addVocab(w, t, ctx) },
               onReview = { entry, q -> viewModel.reviewVocab(entry, q) },
               onDelete = { viewModel.deleteVocab(it) },
               onDeleteAnnotation = { viewModel.deleteAnnotation(it) },
               onDictionaryQueryChange = { viewModel.updateDictionaryQuery(it) },
+              onLookupWiktionary = { q -> viewModel.coordinator.lookupWiktionary(q, AppLanguageCatalog.resolveEffectiveCode(appLanguageCode)) },
+              onLookupWikipedia = { q -> viewModel.coordinator.lookupWikipedia(q, AppLanguageCatalog.resolveEffectiveCode(appLanguageCode)) },
               onImportDictionaryClick = {
                 importDictionaryLauncher.launch(arrayOf("application/zip", "text/tab-separated-values", "text/plain", "application/json", "*/*"))
               },
               onClearDictionary = { viewModel.clearDictionary() },
+              onSaveNotebook = { nb -> viewModel.coordinator.saveNotebook(nb) },
+              onDeleteNotebook = { id -> viewModel.coordinator.deleteNotebook(id) },
               onExportVocab = { fmt ->
                 scope.launch {
                   pendingExportContent = viewModel.buildExportVocabDeck(fmt)
@@ -565,6 +613,13 @@ private fun OpenReaderApp(
               onImportVocabClick = {
                 importVocabLauncher.launch(arrayOf("text/tab-separated-values", "text/plain", "application/json", "*/*"))
               },
+              preferredLangCode = appLanguageCode,
+              downloadingAnkiDeckId = downloadingAnkiDeckId,
+              onDownloadDefaultAnkiDeck = { deck -> viewModel.coordinator.downloadDefaultAnkiDeck(deck) },
+              onDownloadCustomAnkiUrl = { url, src, tgt -> viewModel.coordinator.downloadAnkiDeckFromUrl(url, src, tgt) },
+              downloadingDictionaryId = downloadingDictionaryId,
+              onDownloadDefaultDictionary = { dict -> viewModel.coordinator.downloadDefaultDictionary(dict) },
+              onDownloadCustomDictionaryUrl = { url, src, tgt -> viewModel.coordinator.downloadDictionaryFromUrl(url, src, tgt) },
             )
             AppSection.STATS -> StatsScreen(
               books = books,
@@ -574,11 +629,13 @@ private fun OpenReaderApp(
             )
             AppSection.SETTINGS -> SettingsScreen(
               isDarkTheme = isDarkTheme,
+              appLanguageCode = appLanguageCode,
               appearance = appearance,
               providers = providers,
               auditLogs = privacyAudit,
               ggufInspection = ggufInspection,
               deviceRamMb = viewModel.deviceRamMb,
+              deviceSpecProfile = viewModel.deviceSpecProfile,
               installedModels = installedModels,
               activeModelId = activeModelId,
               modelInstallProgress = modelInstallProgress,
@@ -586,6 +643,7 @@ private fun OpenReaderApp(
               webDavConfig = webDavConfig,
               webDavBusy = webDavBusy,
               onToggleDarkTheme = { viewModel.toggleAppDarkTheme(isDarkTheme) },
+              onSelectAppLanguage = { viewModel.setAppLanguage(it) },
               onUpdateAppearance = { viewModel.updateAppearance(it) },
               onExportThemeJson = {
                 pendingExportContent = viewModel.exportThemeJson()

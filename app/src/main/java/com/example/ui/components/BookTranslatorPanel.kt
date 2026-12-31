@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.db.AiProviderEntity
 import com.example.data.db.BookEntity
 import com.example.data.db.ChapterTranslationEntity
+import com.example.ui.state.LocalAppStrings
 
 data class BookTranslationJobState(
   val isRunning: Boolean = false,
@@ -72,6 +73,7 @@ fun BookTranslatorPanel(
   onExportText: (BookEntity) -> Unit,
   onClearTranslations: (BookEntity) -> Unit,
 ) {
+  val appStrings = LocalAppStrings.current
   var glossaryText by remember { mutableStateOf("") }
   val textBooks = books.filter { it.format != "PDF" && it.format != "CBZ" }
   val activeBook = textBooks.firstOrNull { it.id == selectedBookId } ?: textBooks.firstOrNull()
@@ -99,7 +101,7 @@ fun BookTranslatorPanel(
       return
     }
 
-    Text("Select Book", style = MaterialTheme.typography.labelLarge)
+    Text(appStrings.readerSelectBook, style = MaterialTheme.typography.labelLarge)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       items(textBooks, key = { it.id }) { b ->
         FilterChip(

@@ -199,3 +199,18 @@ data class ChapterTranslationEntity(
   val translatedText: String,
   val updatedAtMs: Long = System.currentTimeMillis(),
 )
+
+@Entity(
+  tableName = "notebooks",
+  indices = [Index(value = ["bookId"])]
+)
+data class NotebookEntity(
+  @PrimaryKey val id: String,
+  val bookId: String? = null,
+  val title: String,
+  val markdownContent: String = "",
+  val inkStrokesJson: String = "[]",
+  val createdAtMs: Long = System.currentTimeMillis(),
+  val updatedAtMs: Long = System.currentTimeMillis(),
+)
+

@@ -21,6 +21,8 @@ object ReaderAppearanceStore {
   private const val KEY_CUSTOM_FG = "custom_fg_hex"
   private const val KEY_CUSTOM_ACCENT = "custom_accent_hex"
   private const val KEY_WRITING_MODE = "writing_mode"
+  private const val KEY_READING_RULER = "reading_ruler_enabled"
+  private const val KEY_BIONIC_READING = "bionic_reading_enabled"
   private const val KEY_APP_DARK_OVERRIDE = "app_dark_override" // -1=system, 0=light, 1=dark
 
   private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
@@ -55,6 +57,8 @@ object ReaderAppearanceStore {
       customFgHex = fg,
       customAccentHex = accent,
       writingMode = sanitizeWritingMode(prefs.getString(KEY_WRITING_MODE, "LTR")),
+      readingRulerEnabled = prefs.getBoolean(KEY_READING_RULER, false),
+      bionicReadingEnabled = prefs.getBoolean(KEY_BIONIC_READING, false),
     )
   }
 
@@ -72,6 +76,8 @@ object ReaderAppearanceStore {
       .putString(KEY_CUSTOM_FG, appearance.customFgHex.takeIf(::isValidHexColor) ?: "#1E1C18")
       .putString(KEY_CUSTOM_ACCENT, appearance.customAccentHex.takeIf(::isValidHexColor) ?: "#1E4D45")
       .putString(KEY_WRITING_MODE, sanitizeWritingMode(appearance.writingMode))
+      .putBoolean(KEY_READING_RULER, appearance.readingRulerEnabled)
+      .putBoolean(KEY_BIONIC_READING, appearance.bionicReadingEnabled)
       .apply()
   }
 
@@ -109,6 +115,8 @@ object ReaderAppearanceStore {
     put("customFgHex", appearance.customFgHex)
     put("customAccentHex", appearance.customAccentHex)
     put("writingMode", sanitizeWritingMode(appearance.writingMode))
+    put("readingRulerEnabled", appearance.readingRulerEnabled)
+    put("bionicReadingEnabled", appearance.bionicReadingEnabled)
   }.toString(2)
 
   fun importThemeJson(jsonText: String): Result<ReaderAppearance> = runCatching {
@@ -136,6 +144,8 @@ object ReaderAppearanceStore {
       customFgHex = fg.uppercase(),
       customAccentHex = accent.uppercase(),
       writingMode = sanitizeWritingMode(obj.optString("writingMode", "LTR")),
+      readingRulerEnabled = obj.optBoolean("readingRulerEnabled", false),
+      bionicReadingEnabled = obj.optBoolean("bionicReadingEnabled", false),
     )
   }
 

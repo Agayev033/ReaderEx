@@ -1,15 +1,29 @@
 package com.example.data.audio
 
 import android.content.Context
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
+
+data class OfflineVoiceInfo(
+  val name: String,
+  val languageTag: String,
+  val qualityLabel: String,
+)
 
 data class TtsSegment(
   val text: String,
@@ -20,6 +34,7 @@ data class TtsUiState(
   val isReady: Boolean = false,
   val isPlaying: Boolean = false,
   val isBilingual: Boolean = false,
+  val engineMode: TtsEngineMode = TtsEngineMode.DEVICE_OFFLINE,
   val currentSentenceIndex: Int = 0,
   val totalSentences: Int = 0,
   val activeSentence: String = "",
@@ -33,16 +48,37 @@ data class TtsUiState(
 )
 
 /**
- * Real Android TextToSpeech controller with sentence queue, skip controls, language switching,
- * bilingual alternating narration, word-range highlighting (API 26+), speed/pitch, and sleep timer.
+ * Unified TTS controller supporting:
+ * - Android offline TextToSpeech (Google Offline, Sherpa-ONNX TTS, RHVoice, eSpeak-NG)
+ * - External local/cloud neural synthesis (Kokoro/Piper HTTP, OpenAI, Azure Neural) via [LocalSpeechAndTtsClients]
  */
-class TtsManager(context: Context) {
+class TtsManager(private val context: Context) {
   companion object {
+    private const val MAX_UTTERANCE_CHARS = 3200
+
     fun splitSentences(fullText: String): List<String> =
       fullText
-        .split(Regex("(?<=[.!?\\n])\\s+"))
+        .split(Regex("(?<=[.!?\\n])\\s+|(?<=[。！？])\\s*"))
         .map { it.trim() }
         .filter { it.length >= 2 }
+        .flatMap { segment -> chunkLongUtterance(segment) }
+
+    private fun chunkLongUtterance(text: String): List<String> {
+      if (text.length <= MAX_UTTERANCE_CHARS) return listOf(text)
+      val out = mutableListOf<String>()
+      var idx = 0
+      while (idx < text.length) {
+        val rawEnd = (idx + MAX_UTTERANCE_CHARS).coerceAtMost(text.length)
+        val splitAt = if (rawEnd < text.length) {
+          val lastSpace = text.lastIndexOf(' ', rawEnd - 1)
+          if (lastSpace > idx + MAX_UTTERANCE_CHARS / 2) lastSpace else rawEnd
+        } else rawEnd
+        val chunk = text.substring(idx, splitAt).trim()
+        if (chunk.isNotEmpty()) out.add(chunk)
+        idx = if (splitAt == rawEnd) rawEnd else splitAt + 1
+      }
+      return out
+    }
 
     fun buildBilingualSegments(
       originalText: String,
@@ -63,9 +99,16 @@ class TtsManager(context: Context) {
   }
 
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var tts: TextToSpeech? = null
+  private var mediaPlayer: MediaPlayer? = null
   private var segments: List<TtsSegment> = emptyList()
   private var sleepRunnable: Runnable? = null
+
+  private var engineMode: TtsEngineMode = TtsEngineMode.DEVICE_OFFLINE
+  private var configProvider: (() -> SpeechEndpointConfig)? = null
+  private var apiKeyProvider: ((TtsEngineMode) -> String?)? = null
+  private var onExternalLogged: ((TtsEngineMode, Long, String) -> Unit)? = null
 
   private val _state = MutableStateFlow(TtsUiState())
   val state: StateFlow<TtsUiState> = _state.asStateFlow()
@@ -80,14 +123,7 @@ class TtsManager(context: Context) {
           override fun onStart(utteranceId: String?) {}
           override fun onDone(utteranceId: String?) {
             mainHandler.post {
-              if (_state.value.isPlaying) {
-                val next = _state.value.currentSentenceIndex + 1
-                if (next < segments.size) {
-                  speakSegmentAt(next)
-                } else {
-                  stop()
-                }
-              }
+              advanceOrStop()
             }
           }
           @Deprecated("Deprecated in Java")
@@ -108,6 +144,63 @@ class TtsManager(context: Context) {
       } else {
         _state.value = _state.value.copy(isReady = false)
       }
+    }
+  }
+
+  fun configureExternalProviders(
+    configProvider: () -> SpeechEndpointConfig,
+    apiKeyProvider: (TtsEngineMode) -> String?,
+    onLogged: (TtsEngineMode, Long, String) -> Unit = { _, _, _ -> },
+  ) {
+    this.configProvider = configProvider
+    this.apiKeyProvider = apiKeyProvider
+    this.onExternalLogged = onLogged
+    this.engineMode = configProvider().ttsEngine
+    _state.value = _state.value.copy(engineMode = engineMode)
+  }
+
+  fun setEngineMode(mode: TtsEngineMode) {
+    engineMode = mode
+    _state.value = _state.value.copy(engineMode = mode, languageNote = null)
+  }
+
+  fun listOfflineVoices(): List<OfflineVoiceInfo> {
+    val voices = runCatching { tts?.voices }.getOrNull().orEmpty()
+    return voices
+      .filter { !it.isNetworkConnectionRequired }
+      .sortedWith(compareBy({ it.locale?.toLanguageTag().orEmpty() }, { -it.quality }))
+      .map { v ->
+        val quality = when {
+          v.quality >= Voice.QUALITY_VERY_HIGH -> "Very High"
+          v.quality >= Voice.QUALITY_HIGH -> "High"
+          v.quality >= Voice.QUALITY_NORMAL -> "Normal"
+          else -> "Low"
+        }
+        OfflineVoiceInfo(
+          name = v.name,
+          languageTag = v.locale?.toLanguageTag().orEmpty(),
+          qualityLabel = quality,
+        )
+      }
+  }
+
+  fun selectOfflineVoice(voiceName: String): Boolean {
+    val target = runCatching { tts?.voices }.getOrNull()?.firstOrNull { it.name == voiceName } ?: return false
+    tts?.voice = target
+    _state.value = _state.value.copy(
+      languageTag = target.locale?.toLanguageTag().orEmpty(),
+      languageNote = "Selected offline voice: ${target.name}",
+    )
+    return true
+  }
+
+  private fun advanceOrStop() {
+    if (!_state.value.isPlaying) return
+    val next = _state.value.currentSentenceIndex + 1
+    if (next < segments.size) {
+      speakSegmentAt(next)
+    } else {
+      stop()
     }
   }
 
@@ -185,11 +278,8 @@ class TtsManager(context: Context) {
   }
 
   private fun speakSegmentAt(index: Int) {
-    val engine = tts ?: return
     val seg = segments.getOrNull(index) ?: return
-    if (!seg.languageTag.isNullOrBlank()) {
-      setLanguageTag(seg.languageTag)
-    }
+    releaseMediaPlayer()
     _state.value = _state.value.copy(
       isPlaying = true,
       currentSentenceIndex = index,
@@ -197,9 +287,75 @@ class TtsManager(context: Context) {
       activeWordStart = -1,
       activeWordEnd = -1,
     )
+    val activeMode = engineMode
+    val cfg = configProvider?.invoke()
+    if (activeMode != TtsEngineMode.DEVICE_OFFLINE && cfg != null) {
+      val key = apiKeyProvider?.invoke(activeMode)
+      val outFile = File(context.cacheDir, "tts_seg_$index.mp3")
+      scope.launch {
+        val result = LocalSpeechAndTtsClients.synthesizeSpeechToFile(activeMode, cfg, key, seg.text, outFile)
+        result.fold(
+          onSuccess = { bytes ->
+            onExternalLogged?.invoke(activeMode, bytes, "OK")
+            if (_state.value.isPlaying && _state.value.currentSentenceIndex == index) {
+              playAudioFile(outFile)
+            }
+          },
+          onFailure = { err ->
+            onExternalLogged?.invoke(activeMode, 0L, "ERROR")
+            _state.value = _state.value.copy(
+              languageNote = "${activeMode.label}: ${err.message ?: "Synthesis failed"} — falling back to device TTS.",
+            )
+            speakWithAndroidTts(seg, index)
+          },
+        )
+      }
+      return
+    }
+    speakWithAndroidTts(seg, index)
+  }
+
+  private fun speakWithAndroidTts(seg: TtsSegment, index: Int) {
+    val engine = tts ?: return
+    if (!seg.languageTag.isNullOrBlank()) {
+      setLanguageTag(seg.languageTag)
+    }
     engine.setSpeechRate(_state.value.rate)
     engine.setPitch(_state.value.pitch)
     engine.speak(seg.text, TextToSpeech.QUEUE_FLUSH, null, "sent_$index")
+  }
+
+  private fun playAudioFile(file: File) {
+    releaseMediaPlayer()
+    runCatching {
+      val mp = MediaPlayer().apply {
+        setDataSource(file.absolutePath)
+        setOnCompletionListener {
+          releaseMediaPlayer()
+          mainHandler.post { advanceOrStop() }
+        }
+        setOnErrorListener { _, _, _ ->
+          releaseMediaPlayer()
+          mainHandler.post { stop() }
+          true
+        }
+        prepare()
+        start()
+      }
+      mediaPlayer = mp
+    }.onFailure {
+      stop()
+    }
+  }
+
+  private fun releaseMediaPlayer() {
+    runCatching {
+      mediaPlayer?.stop()
+    }
+    runCatching {
+      mediaPlayer?.release()
+    }
+    mediaPlayer = null
   }
 
   fun setRate(rate: Float) {
@@ -230,6 +386,9 @@ class TtsManager(context: Context) {
   }
 
   fun stop() {
+    sleepRunnable?.let { mainHandler.removeCallbacks(it) }
+    sleepRunnable = null
+    releaseMediaPlayer()
     tts?.stop()
     _state.value = _state.value.copy(
       isPlaying = false,
@@ -237,13 +396,24 @@ class TtsManager(context: Context) {
       activeSentence = "",
       activeWordStart = -1,
       activeWordEnd = -1,
+      languageNote = null,
+      sleepMinutesRemaining = 0,
     )
   }
 
   fun shutdown() {
     sleepRunnable?.let { mainHandler.removeCallbacks(it) }
+    sleepRunnable = null
+    releaseMediaPlayer()
     tts?.stop()
     tts?.shutdown()
     tts = null
+    scope.cancel()
+    _state.value = _state.value.copy(
+      isPlaying = false,
+      isBilingual = false,
+      activeSentence = "",
+      sleepMinutesRemaining = 0,
+    )
   }
 }

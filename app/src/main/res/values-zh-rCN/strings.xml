@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">书库</string>
+    <string name="nav_translator">翻译</string>
+    <string name="nav_ai_studio">AI 工作室</string>
+    <string name="nav_vocab">词汇</string>
+    <string name="nav_stats">统计</string>
+    <string name="nav_settings">设置</string>
+    <string name="cd_search">搜索</string>
+    <string name="cd_back">返回</string>
+    <string name="consent_title">确认外部传输</string>
+    <string name="consent_cancel">取消</string>
+    <string name="consent_allow">允许一次</string>
+</resources>

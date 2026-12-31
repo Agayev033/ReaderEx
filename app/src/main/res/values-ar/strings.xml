@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">المكتبة</string>
+    <string name="nav_translator">الترجمة</string>
+    <string name="nav_ai_studio">استوديو الذكاء</string>
+    <string name="nav_vocab">المفردات</string>
+    <string name="nav_stats">الإحصاءات</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="cd_search">بحث</string>
+    <string name="cd_back">رجوع</string>
+    <string name="consent_title">تأكيد الإرسال الخارجي</string>
+    <string name="consent_cancel">إلغاء</string>
+    <string name="consent_allow">السماح مرة واحدة</string>
+</resources>

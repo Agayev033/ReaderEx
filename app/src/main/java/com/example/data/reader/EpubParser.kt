@@ -141,7 +141,7 @@ object EpubParser {
             if (!id.isNullOrBlank() && !href.isNullOrBlank() &&
               (mediaType.contains("html") || mediaType.contains("xml") || mediaType.isBlank())
             ) {
-              manifest[id] = java.net.URLDecoder.decode(href, "UTF-8")
+              manifest[id] = java.net.URLDecoder.decode(href.replace("+", "%2B"), "UTF-8")
             }
           }
           "itemref" -> {

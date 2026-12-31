@@ -49,6 +49,16 @@ object WebDavSyncClient {
       .readTimeout(30, TimeUnit.SECONDS)
       .writeTimeout(30, TimeUnit.SECONDS)
       .followRedirects(false)
+      .dns(object : okhttp3.Dns {
+        override fun lookup(hostname: String): List<java.net.InetAddress> {
+          val bare = hostname.removePrefix("[").removeSuffix("]").lowercase()
+          val resolved = okhttp3.Dns.SYSTEM.lookup(hostname)
+          if (bare != "localhost" && bare != "127.0.0.1" && bare != "::1") {
+            OpdsUrlPolicy.verifyAddressesPublic(hostname, resolved)
+          }
+          return resolved
+        }
+      })
       .build()
   }
 
@@ -87,11 +97,14 @@ object WebDavSyncClient {
     return if (cleaned.isBlank()) "readerex_backup.enc.json" else cleaned
   }
 
+  private fun normalizedBareHost(uri: URI): String =
+    uri.host?.lowercase()?.trim()?.removePrefix("[")?.removeSuffix("]").orEmpty()
+
   fun validateServerUrl(rawUrl: String): Result<URI> = runCatching {
     val trimmed = rawUrl.trim()
     val uri = URI(trimmed)
     val scheme = uri.scheme?.lowercase().orEmpty()
-    val host = uri.host?.lowercase()?.trim().orEmpty()
+    val host = normalizedBareHost(uri)
     require(host.isNotBlank()) { "Enter a valid WebDAV server URL." }
     require(uri.userInfo == null) { "Do not embed credentials inside the URL." }
     if (scheme == "http" && (host == "127.0.0.1" || host == "localhost" || host == "::1")) {
@@ -101,15 +114,24 @@ object WebDavSyncClient {
   }
 
   fun isLocalEndpoint(rawUrl: String): Boolean {
-    val host = runCatching { URI(rawUrl.trim()).host?.lowercase().orEmpty() }.getOrDefault("")
+    val host = runCatching { normalizedBareHost(URI(rawUrl.trim())) }.getOrDefault("")
     return host == "127.0.0.1" || host == "localhost" || host == "::1"
   }
 
   fun buildRemoteFileUrl(serverUrl: String, remoteFileName: String): Result<String> = runCatching {
     val baseUri = validateServerUrl(serverUrl).getOrThrow()
     val safeName = sanitizeFileName(remoteFileName)
-    val baseStr = baseUri.toString().trimEnd('/')
-    "$baseStr/$safeName"
+    val basePath = baseUri.path.orEmpty().trimEnd('/')
+    val newPath = "$basePath/$safeName"
+    URI(
+      baseUri.scheme,
+      null,
+      baseUri.host,
+      baseUri.port,
+      newPath,
+      baseUri.query,
+      null,
+    ).toString()
   }
 
   suspend fun testConnection(config: WebDavConfig, password: String?): Result<WebDavResult<String>> =
@@ -171,8 +193,19 @@ object WebDavSyncClient {
             val body = resp.body ?: error("Empty backup response.")
             val len = body.contentLength()
             if (len > MAX_BACKUP_BYTES) error("Remote backup exceeds 25 MB safety limit.")
-            val bytes = body.bytes()
-            require(bytes.size <= MAX_BACKUP_BYTES) { "Remote backup exceeds 25 MB safety limit." }
+            val bytes = body.byteStream().use { input ->
+              val out = java.io.ByteArrayOutputStream()
+              val buf = ByteArray(8192)
+              var total = 0L
+              while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                total += read
+                require(total <= MAX_BACKUP_BYTES) { "Remote backup exceeds 25 MB safety limit." }
+                out.write(buf, 0, read)
+              }
+              out.toByteArray()
+            }
             WebDavResult(String(bytes, Charsets.UTF_8), bytes.size.toLong())
           }
           401, 403 -> error("Authentication failed (HTTP ${resp.code}).")

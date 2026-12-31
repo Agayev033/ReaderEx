@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.sync.WebDavConfig
+import com.example.ui.state.LocalAppStrings
 
 @Composable
 fun WebDavSyncCard(
@@ -45,20 +46,20 @@ fun WebDavSyncCard(
   var showRestoreDialog by remember { mutableStateOf(false) }
   val isConfigured = config.serverUrl.isNotBlank()
 
-  Card(
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    shape = RoundedCornerShape(16.dp),
-    modifier = modifier.fillMaxWidth().testTag("webdav_sync_card"),
-  ) {
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  val appStrings = LocalAppStrings.current
+  ComfortSectionCard(modifier = modifier.testTag("webdav_sync_card")) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(Icons.Outlined.CloudSync, contentDescription = null)
-          Text("WebDAV Encrypted Sync", style = MaterialTheme.typography.titleMedium)
+        Row(
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(Icons.Outlined.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+          Text(appStrings.settingsWebdavTitle, style = MaterialTheme.typography.titleMedium)
         }
         StatusPill(
           text = if (isConfigured) "Configured" else "Optional",
@@ -106,7 +107,6 @@ fun WebDavSyncCard(
           modifier = Modifier.weight(1f).testTag("webdav_restore_button"),
         ) { Text("Pull & Restore") }
       }
-    }
   }
 
   if (showConfigDialog) {

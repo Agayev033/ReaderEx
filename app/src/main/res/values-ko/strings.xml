@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">서재</string>
+    <string name="nav_translator">번역</string>
+    <string name="nav_ai_studio">AI 스튜디오</string>
+    <string name="nav_vocab">단어장</string>
+    <string name="nav_stats">통계</string>
+    <string name="nav_settings">설정</string>
+    <string name="cd_import_book">도서 파일 가져오기</string>
+    <string name="cd_search">검색</string>
+    <string name="cd_back">뒤로 이동</string>
+    <string name="cd_tts_play">낭독 재생</string>
+    <string name="cd_tts_pause">낭독 일시정지</string>
+    <string name="cd_tts_stop">낭독 중지</string>
+    <string name="cd_add_annotation">하이라이트 또는 메모 추가</string>
+    <string name="cd_toggle_bookmark">북마크 전환</string>
+    <string name="cd_opds_catalog">OPDS 카탈로그 열기</string>
+    <string name="cd_favorite">즐겨찾기 전환</string>
+    <string name="cd_delete">삭제</string>
+    <string name="cd_toc">목차</string>
+    <string name="cd_reader_settings">리더 모양 설정</string>
+    <string name="cd_empty_library_art">책과 찻잔, 노트가 있는 미니멀한 책장 일러스트</string>
+    <string name="consent_title">외부 전송 확인</string>
+    <string name="consent_cancel">취소</string>
+    <string name="consent_allow">한 번 허용</string>
+    <string name="privacy_local_only">로컬 전용</string>
+    <string name="privacy_cloud">클라우드 공급자</string>
+</resources>

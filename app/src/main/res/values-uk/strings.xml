@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Бібліотека</string>
+    <string name="nav_translator">Переклад</string>
+    <string name="nav_ai_studio">ШІ-студія</string>
+    <string name="nav_vocab">Словник</string>
+    <string name="nav_stats">Статистика</string>
+    <string name="nav_settings">Налаштування</string>
+    <string name="cd_import_book">Імпортувати файл книги</string>
+    <string name="cd_search">Пошук</string>
+    <string name="cd_back">Назад</string>
+    <string name="cd_tts_play">Почати озвучення</string>
+    <string name="cd_tts_pause">Призупинити озвучення</string>
+    <string name="cd_tts_stop">Зупинити озвучення</string>
+    <string name="cd_add_annotation">Додати виділення або нотатку</string>
+    <string name="cd_toggle_bookmark">Перемкнути закладку</string>
+    <string name="cd_opds_catalog">Відкрити каталог OPDS</string>
+    <string name="cd_favorite">Перемкнути вибране</string>
+    <string name="cd_delete">Видалити</string>
+    <string name="cd_toc">Зміст</string>
+    <string name="cd_reader_settings">Налаштування вигляду читалки</string>
+    <string name="cd_empty_library_art">Мінімалістична ілюстрація книжкової полиці з книгами, чашкою чаю та блокнотом</string>
+    <string name="consent_title">Підтвердьте зовнішнє передавання</string>
+    <string name="consent_cancel">Скасувати</string>
+    <string name="consent_allow">Дозволити один раз</string>
+    <string name="privacy_local_only">Лише локально</string>
+    <string name="privacy_cloud">Хмарний провайдер</string>
+</resources>

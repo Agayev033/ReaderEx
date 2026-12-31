@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Libreria</string>
+    <string name="nav_translator">Traduci</string>
+    <string name="nav_ai_studio">Studio IA</string>
+    <string name="nav_vocab">Vocaboli</string>
+    <string name="nav_stats">Statistiche</string>
+    <string name="nav_settings">Impostazioni</string>
+    <string name="cd_import_book">Importa file libro</string>
+    <string name="cd_search">Cerca</string>
+    <string name="cd_back">Torna indietro</string>
+    <string name="cd_tts_play">Avvia lettura vocale</string>
+    <string name="cd_tts_pause">Metti in pausa</string>
+    <string name="cd_tts_stop">Ferma lettura vocale</string>
+    <string name="cd_add_annotation">Aggiungi evidenziazione o nota</string>
+    <string name="cd_toggle_bookmark">Attiva/disattiva segnalibro</string>
+    <string name="cd_opds_catalog">Apri catalogo OPDS</string>
+    <string name="cd_favorite">Attiva/disattiva preferito</string>
+    <string name="cd_delete">Elimina</string>
+    <string name="cd_toc">Sommario</string>
+    <string name="cd_reader_settings">Impostazioni aspetto lettore</string>
+    <string name="cd_empty_library_art">Illustrazione minimalista di libreria con libri, tazza di tè e taccuino</string>
+    <string name="consent_title">Conferma trasmissione esterna</string>
+    <string name="consent_cancel">Annulla</string>
+    <string name="consent_allow">Consenti una volta</string>
+    <string name="privacy_local_only">Solo locale</string>
+    <string name="privacy_cloud">Provider cloud</string>
+</resources>

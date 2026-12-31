@@ -14,6 +14,33 @@ pub enum ThemePreset {
     Night,
     /// True black OLED mode.
     Amoled,
+    /// Crisp black-on-white e-paper mode.
+    EInk,
+}
+
+/// Supported document formats across shared reader engines.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum BookFormat {
+    /// EPUB 2/3 reflowable container.
+    Epub,
+    /// Portable Document Format.
+    Pdf,
+    /// FictionBook 2 XML.
+    Fb2,
+    /// Comic Book ZIP archive.
+    Cbz,
+    /// Mobipocket / PalmDOC e-book.
+    Mobi,
+    /// Kindle KF8 / AZW3 e-book.
+    Azw3,
+    /// DjVu document.
+    Djvu,
+    /// Plain text.
+    Txt,
+    /// Markdown document.
+    Md,
+    /// Standalone HTML document.
+    Html,
 }
 
 /// Reading flow mode.
@@ -38,6 +65,10 @@ pub struct TypographySettings {
     pub theme: ThemePreset,
     /// Active layout mode.
     pub layout: LayoutMode,
+    /// Enables the movable reading ruler band.
+    pub reading_ruler_enabled: bool,
+    /// Enables Bionic leading-stem emphasis.
+    pub bionic_reading_enabled: bool,
 }
 
 impl Default for TypographySettings {
@@ -48,6 +79,8 @@ impl Default for TypographySettings {
             horizontal_margin: 24,
             theme: ThemePreset::Paper,
             layout: LayoutMode::ContinuousScroll,
+            reading_ruler_enabled: false,
+            bionic_reading_enabled: false,
         }
     }
 }

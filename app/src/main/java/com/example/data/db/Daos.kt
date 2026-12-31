@@ -197,3 +197,22 @@ interface ChapterTranslationDao {
   @Query("DELETE FROM chapter_translations WHERE bookId = :bookId AND targetLang = :targetLang")
   suspend fun deleteForBookAndLang(bookId: String, targetLang: String)
 }
+
+@Dao
+interface NotebookDao {
+  @Query("SELECT * FROM notebooks ORDER BY updatedAtMs DESC")
+  fun observeAll(): Flow<List<NotebookEntity>>
+
+  @Query("SELECT * FROM notebooks WHERE bookId = :bookId ORDER BY updatedAtMs DESC")
+  fun observeForBook(bookId: String): Flow<List<NotebookEntity>>
+
+  @Query("SELECT * FROM notebooks ORDER BY updatedAtMs DESC")
+  suspend fun getAllOnce(): List<NotebookEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(notebook: NotebookEntity)
+
+  @Query("DELETE FROM notebooks WHERE id = :id")
+  suspend fun deleteById(id: String)
+}
+

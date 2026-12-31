@@ -14,6 +14,7 @@ import com.example.data.db.ChapterEntity
 import com.example.data.db.ChapterTranslationEntity
 import com.example.data.db.ChatMessageEntity
 import com.example.data.db.DictionaryEntryEntity
+import com.example.data.db.NotebookEntity
 import com.example.data.db.PrivacyAuditEntity
 import com.example.data.db.ReadingSessionEntity
 import com.example.data.db.TranslationCacheEntity
@@ -36,7 +37,7 @@ class ReaderRepository(context: Context) {
   private val db = AppDatabase.get(context)
   val credentials = SecureCredentialStore(context)
   private val importer = DocumentImporter(context)
-  val network = AiNetworkClient()
+  val network = AiNetworkClient(context.applicationContext)
 
   val books: Flow<List<BookEntity>> = db.bookDao().observeBooks()
   val allAnnotations: Flow<List<AnnotationEntity>> = db.annotationDao().observeAll()
@@ -46,6 +47,7 @@ class ReaderRepository(context: Context) {
   val privacyAudit: Flow<List<PrivacyAuditEntity>> = db.privacyAuditDao().observeRecent()
   val readingSessions: Flow<List<ReadingSessionEntity>> = db.readingSessionDao().observeAll()
   val dictionaryCount: Flow<Int> = db.dictionaryDao().observeCount()
+  val allNotebooks: Flow<List<NotebookEntity>> = db.notebookDao().observeAll()
 
   fun searchDictionary(query: String): Flow<List<DictionaryEntryEntity>> = db.dictionaryDao().search(query.trim())
   fun observeChapters(bookId: String): Flow<List<ChapterEntity>> = db.chapterDao().observeChapters(bookId)
@@ -54,9 +56,30 @@ class ReaderRepository(context: Context) {
     db.chapterTranslationDao().observeForBookAndLang(bookId, targetLang)
   fun observeAnnotations(bookId: String): Flow<List<AnnotationEntity>> = db.annotationDao().observeForBook(bookId)
   fun observeChat(bookId: String): Flow<List<ChatMessageEntity>> = db.chatMessageDao().observeForBook(bookId)
+  fun observeNotebooksForBook(bookId: String): Flow<List<NotebookEntity>> = db.notebookDao().observeForBook(bookId)
+
+  suspend fun saveNotebook(notebook: NotebookEntity) {
+    db.notebookDao().upsert(notebook.copy(updatedAtMs = System.currentTimeMillis()))
+  }
+
+  suspend fun deleteNotebook(id: String) {
+    db.notebookDao().deleteById(id)
+  }
+
+  suspend fun getAllNotebooksOnce(): List<NotebookEntity> = db.notebookDao().getAllOnce()
 
   suspend fun seedDefaultProvidersIfNeeded() {
     val defaults = listOf(
+      AiProviderEntity(
+        id = "native_llama_local",
+        displayName = "Embedded llama.cpp (On-Device GGUF)",
+        kind = "AI_CHAT",
+        adapterType = "NATIVE_LLAMA",
+        endpointUrl = "active://gguf",
+        modelName = "Active Installed .gguf",
+        isLocal = true,
+        isEnabled = false,
+      ),
       AiProviderEntity(
         id = "ollama_local",
         displayName = "Ollama (Local)",
@@ -149,6 +172,16 @@ class ReaderRepository(context: Context) {
         isLocal = false,
       ),
       AiProviderEntity(
+        id = "llama_server_local",
+        displayName = "llama.cpp Server (Local HTTP)",
+        kind = "AI_CHAT",
+        adapterType = "OPENAI_COMPAT",
+        endpointUrl = "http://127.0.0.1:8080/v1",
+        modelName = "local-gguf",
+        isLocal = true,
+        isEnabled = false,
+      ),
+      AiProviderEntity(
         id = "yandex",
         displayName = "Yandex Translate",
         kind = "TRANSLATION",
@@ -161,14 +194,58 @@ class ReaderRepository(context: Context) {
     db.providerDao().insertAllIgnore(defaults)
   }
 
+  suspend fun activateLocalGgufProvider(
+    model: com.example.data.ai.InstalledGgufModel,
+    nativeAvailable: Boolean,
+  ) {
+    val existingNative = db.providerDao().getById("native_llama_local")
+    db.providerDao().upsert(
+      (existingNative ?: AiProviderEntity(
+        id = "native_llama_local",
+        displayName = "Embedded llama.cpp (On-Device GGUF)",
+        kind = "AI_CHAT",
+        adapterType = "NATIVE_LLAMA",
+        endpointUrl = model.filePath,
+        modelName = model.displayName,
+        isLocal = true,
+        isEnabled = nativeAvailable,
+      )).copy(
+        endpointUrl = model.filePath,
+        modelName = model.displayName,
+        isEnabled = nativeAvailable,
+        lastTestStatus = if (nativeAvailable) "Active GGUF ready (in-app JNI)" else "Downloaded (awaiting libreaderex_llama.so)",
+      )
+    )
+    val existingServer = db.providerDao().getById("llama_server_local")
+    if (existingServer != null) {
+      db.providerDao().upsert(
+        existingServer.copy(
+          modelName = model.displayName,
+          isEnabled = !nativeAvailable,
+          lastTestStatus = if (nativeAvailable) "Configured: ${model.displayName}" else "Point llama-server to ${model.fileName}",
+        )
+      )
+    }
+  }
+
+  private suspend fun persistImportedBook(result: ImportResult): ImportResult {
+    if (result is ImportResult.Success) {
+      try {
+        db.bookDao().insertBook(result.book)
+        db.chapterDao().insertChapters(result.chapters)
+      } catch (t: Throwable) {
+        runCatching { db.bookDao().deleteBookById(result.book.id) }
+        runCatching { File(result.book.filePath).delete() }
+        throw t
+      }
+    }
+    return result
+  }
+
   suspend fun importBook(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
     val existingBySha = db.bookDao().getAllBooksOnce().associateBy { it.sha256 }
     val result = importer.importFromUri(uri) { sha -> existingBySha[sha] }
-    if (result is ImportResult.Success) {
-      db.bookDao().insertBook(result.book)
-      db.chapterDao().insertChapters(result.chapters)
-    }
-    result
+    persistImportedBook(result)
   }
 
   suspend fun importOpdsBookFile(
@@ -187,21 +264,13 @@ class ReaderRepository(context: Context) {
       overrideShelf = "OPDS Catalog",
       existingShaLookup = { sha -> existingBySha[sha] },
     )
-    if (result is ImportResult.Success) {
-      db.bookDao().insertBook(result.book)
-      db.chapterDao().insertChapters(result.chapters)
-    }
-    result
+    persistImportedBook(result)
   }
 
   suspend fun loadSampleBook(): ImportResult = withContext(Dispatchers.IO) {
     val existingBySha = db.bookDao().getAllBooksOnce().associateBy { it.sha256 }
     val result = importer.importBundledPublicDomainSample { sha -> existingBySha[sha] }
-    if (result is ImportResult.Success) {
-      db.bookDao().insertBook(result.book)
-      db.chapterDao().insertChapters(result.chapters)
-    }
-    result
+    persistImportedBook(result)
   }
 
   suspend fun deleteBook(book: BookEntity) = withContext(Dispatchers.IO) {
@@ -322,20 +391,22 @@ class ReaderRepository(context: Context) {
   suspend fun getVocabOnce(): List<VocabEntity> = db.vocabDao().getAllOnce()
 
   suspend fun importVocabRaw(raw: String): Result<Int> =
-    VocabDeckSerializer.importFromRaw(raw).map { cards ->
-      val existingKeys = db.vocabDao().getAllOnce()
-        .map { it.word.trim().lowercase() to it.targetLang.trim().lowercase() }
-        .toHashSet()
-      var inserted = 0
-      cards.forEach { card ->
-        val key = card.word.lowercase() to card.targetLang.lowercase()
-        if (existingKeys.add(key)) {
-          db.vocabDao().upsert(card)
-          inserted++
-        }
+    VocabDeckSerializer.importFromRaw(raw).map { cards -> importVocabCards(cards) }
+
+  suspend fun importVocabCards(cards: List<VocabEntity>): Int = withContext(Dispatchers.IO) {
+    val existingKeys = db.vocabDao().getAllOnce()
+      .map { it.word.trim().lowercase() to it.targetLang.trim().lowercase() }
+      .toHashSet()
+    var inserted = 0
+    cards.forEach { card ->
+      val key = card.word.trim().lowercase() to card.targetLang.trim().lowercase()
+      if (existingKeys.add(key)) {
+        db.vocabDao().upsert(card)
+        inserted++
       }
-      inserted
     }
+    inserted
+  }
 
   /** SM-2 Spaced Repetition rating: quality 0=Again, 3=Hard, 4=Good, 5=Easy */
   suspend fun reviewVocab(entry: VocabEntity, quality: Int) {
@@ -508,7 +579,14 @@ class ReaderRepository(context: Context) {
    */
   suspend fun importDictionaryZip(zipFile: File, fallbackTitle: String): Int = withContext(Dispatchers.IO) {
     val entries = com.example.data.reader.YomitanDictionaryParser.parseZip(zipFile, fallbackTitle)
-    if (entries.isNotEmpty()) db.dictionaryDao().insertAll(entries)
+    importDictionaryEntries(entries)
+  }
+
+  suspend fun importDictionaryEntries(entries: List<DictionaryEntryEntity>): Int = withContext(Dispatchers.IO) {
+    if (entries.isEmpty()) return@withContext 0
+    entries.chunked(500).forEach { chunk ->
+      db.dictionaryDao().insertAll(chunk)
+    }
     entries.size
   }
 
@@ -538,14 +616,14 @@ class ReaderRepository(context: Context) {
         db.vocabDao().upsert(
           VocabEntity(
             id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
-            word = word,
-            translation = translation,
-            context = obj.optString("context"),
-            sourceLang = obj.optString("sourceLang", "en"),
-            targetLang = obj.optString("targetLang", "az"),
-            intervalDays = obj.optInt("intervalDays", 0),
-            easeFactor = obj.optDouble("easeFactor", 2.5).toFloat(),
-            repetitions = obj.optInt("repetitions", 0),
+            word = word.trim().take(160),
+            translation = translation.trim().take(400),
+            context = obj.optString("context").trim().take(500),
+            sourceLang = obj.optString("sourceLang", "en").trim().lowercase().ifBlank { "en" }.take(12),
+            targetLang = obj.optString("targetLang", "az").trim().lowercase().ifBlank { "az" }.take(12),
+            intervalDays = obj.optInt("intervalDays", 0).coerceIn(0, 3650),
+            easeFactor = obj.optDouble("easeFactor", 2.5).toFloat().coerceIn(1.3f, 3.5f),
+            repetitions = obj.optInt("repetitions", 0).coerceIn(0, 1000),
             nextReviewMs = obj.optLong("nextReviewMs", System.currentTimeMillis()),
           )
         )

@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Bibliotheek</string>
+    <string name="nav_translator">Vertalen</string>
+    <string name="nav_ai_studio">AI Studio</string>
+    <string name="nav_vocab">Woordenschat</string>
+    <string name="nav_stats">Statistieken</string>
+    <string name="nav_settings">Instellingen</string>
+    <string name="cd_import_book">Boekbestand importeren</string>
+    <string name="cd_search">Zoeken</string>
+    <string name="cd_back">Terug</string>
+    <string name="cd_tts_play">Voorlezen starten</string>
+    <string name="cd_tts_pause">Voorlezen pauzeren</string>
+    <string name="cd_tts_stop">Voorlezen stoppen</string>
+    <string name="cd_add_annotation">Markering of notitie toevoegen</string>
+    <string name="cd_toggle_bookmark">Bladwijzer wisselen</string>
+    <string name="cd_opds_catalog">OPDS-catalogus openen</string>
+    <string name="cd_favorite">Favoriet wisselen</string>
+    <string name="cd_delete">Verwijderen</string>
+    <string name="cd_toc">Inhoudsopgave</string>
+    <string name="cd_reader_settings">Leesweergave-instellingen</string>
+    <string name="cd_empty_library_art">Minimalistische boekenplankillustratie met boeken, theekop en notitieboek</string>
+    <string name="consent_title">Externe verzending bevestigen</string>
+    <string name="consent_cancel">Annuleren</string>
+    <string name="consent_allow">Eenmaal toestaan</string>
+    <string name="privacy_local_only">Alleen lokaal</string>
+    <string name="privacy_cloud">Cloudprovider</string>
+</resources>

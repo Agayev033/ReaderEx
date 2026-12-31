@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Thư viện</string>
+    <string name="nav_translator">Dịch</string>
+    <string name="nav_ai_studio">AI Studio</string>
+    <string name="nav_vocab">Từ vựng</string>
+    <string name="nav_stats">Thống kê</string>
+    <string name="nav_settings">Cài đặt</string>
+    <string name="cd_import_book">Nhập tệp sách</string>
+    <string name="cd_search">Tìm kiếm</string>
+    <string name="cd_back">Quay lại</string>
+    <string name="cd_tts_play">Phát giọng đọc</string>
+    <string name="cd_tts_pause">Tạm dừng đọc</string>
+    <string name="cd_tts_stop">Dừng đọc</string>
+    <string name="cd_add_annotation">Thêm đánh dấu hoặc ghi chú</string>
+    <string name="cd_toggle_bookmark">Bật/tắt dấu trang</string>
+    <string name="cd_opds_catalog">Mở danh mục OPDS</string>
+    <string name="cd_favorite">Bật/tắt yêu thích</string>
+    <string name="cd_delete">Xóa</string>
+    <string name="cd_toc">Mục lục</string>
+    <string name="cd_reader_settings">Cài đặt giao diện đọc</string>
+    <string name="cd_empty_library_art">Hình minh họa kệ sách tối giản với sách, tách trà và sổ tay</string>
+    <string name="consent_title">Xác nhận truyền ra ngoài</string>
+    <string name="consent_cancel">Hủy</string>
+    <string name="consent_allow">Cho phép một lần</string>
+    <string name="privacy_local_only">Chỉ cục bộ</string>
+    <string name="privacy_cloud">Đám mây</string>
+</resources>

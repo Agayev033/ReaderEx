@@ -12,6 +12,7 @@ import java.io.StringReader
  */
 object Fb2Parser {
   fun parse(fb2File: File, fallbackTitle: String): ParsedBook {
+    require(fb2File.length() <= ArchiveSanitizer.MAX_SINGLE_ENTRY_BYTES) { "FB2 file exceeds size limit." }
     val xml = fb2File.readText(Charsets.UTF_8)
     require(xml.length <= ArchiveSanitizer.MAX_SINGLE_ENTRY_BYTES) { "FB2 file exceeds size limit." }
     return parseXml(xml, fallbackTitle)
@@ -36,9 +37,9 @@ object Fb2Parser {
     var sectionDepth = 0
     var inSectionTitle = false
     var inParagraph = false
-    var inPoemOrCite = false
 
     var bookTitle = ""
+    val curBookTitle = StringBuilder()
     val authors = mutableListOf<String>()
     var curFirst = ""
     var curLast = ""
@@ -85,7 +86,10 @@ object Fb2Parser {
               curFirst = ""
               curLast = ""
             }
-            "book-title" -> if (inTitleInfo) inBookTitle = true
+            "book-title" -> if (inTitleInfo) {
+              inBookTitle = true
+              curBookTitle.setLength(0)
+            }
             "first-name" -> if (inAuthor) inFirstName = true
             "last-name" -> if (inAuthor) inLastName = true
             "body" -> {
@@ -100,7 +104,6 @@ object Fb2Parser {
               sectionDepth++
             }
             "title" -> if (inBody && sectionDepth >= 1) inSectionTitle = true
-            "poem", "cite", "epigraph" -> if (inBody) inPoemOrCite = true
             "p", "v" -> if (inBody) {
               inParagraph = true
               curParagraph = StringBuilder()
@@ -109,7 +112,7 @@ object Fb2Parser {
         }
         XmlPullParser.TEXT -> {
           val text = parser.text.orEmpty()
-          if (inBookTitle && bookTitle.isBlank()) bookTitle = text.trim()
+          if (inBookTitle && bookTitle.isBlank()) curBookTitle.append(text)
           if (inFirstName) curFirst += text
           if (inLastName) curLast += text
           if (inBody && inParagraph) {
@@ -126,14 +129,18 @@ object Fb2Parser {
               if (full.isNotEmpty()) authors.add(full)
               inAuthor = false
             }
-            "book-title" -> inBookTitle = false
+            "book-title" -> if (inBookTitle) {
+              if (bookTitle.isBlank()) {
+                bookTitle = curBookTitle.toString().replace(Regex("\\s+"), " ").trim()
+              }
+              inBookTitle = false
+            }
             "first-name" -> inFirstName = false
             "last-name" -> inLastName = false
             "title" -> if (inSectionTitle) {
               if (curSectionTitle.isNotEmpty()) curSectionTitle.append(" ")
               inSectionTitle = false
             }
-            "poem", "cite", "epigraph" -> inPoemOrCite = false
             "p", "v" -> if (inParagraph) {
               val line = curParagraph.toString().replace(Regex("\\s+"), " ").trim()
               if (line.isNotEmpty()) {

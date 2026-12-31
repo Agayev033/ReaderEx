@@ -14,36 +14,53 @@ object CbzParser {
   private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif")
   private val NATURAL_TOKEN_REGEX = Regex("(\\d+|\\D+)")
 
-  fun listPageEntries(cbzFile: File): List<String> {
-    ZipFile(cbzFile).use { zip ->
-      val count = zip.size()
-      require(count <= ArchiveSanitizer.MAX_ENTRY_COUNT) {
-        "CBZ contains too many entries ($count)"
-      }
-      return zip.entries().asSequence()
-        .filter { !it.isDirectory }
-        .map { it.name }
-        .filter { name ->
-          val clean = name.replace('\\', '/')
-          !clean.contains("../") && !clean.startsWith("/") && !clean.contains("__MACOSX/") &&
-            !clean.substringAfterLast('/').startsWith(".") &&
-            clean.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
-        }
-        .sortedWith(::naturalCompare)
-        .toList()
+  fun listPageEntries(cbzFile: File): List<String> =
+    ZipFile(cbzFile).use { listPageEntries(it) }
+
+  private fun listPageEntries(zip: ZipFile): List<String> {
+    val count = zip.size()
+    require(count <= ArchiveSanitizer.MAX_ENTRY_COUNT) {
+      "CBZ contains too many entries ($count)"
     }
+    return zip.entries().asSequence()
+      .filter { !it.isDirectory }
+      .map { it.name }
+      .filter { name ->
+        val clean = name.replace('\\', '/')
+        val segments = clean.split('/')
+        !clean.startsWith("/") &&
+          segments.none { it == ".." } &&
+          !clean.contains("__MACOSX/") &&
+          !clean.substringAfterLast('/').startsWith(".") &&
+          clean.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+      }
+      .sortedWith(::naturalCompare)
+      .toList()
   }
 
   fun decodePage(cbzFile: File, pageIndex: Int, maxDimensionPx: Int = 1800): Bitmap? = runCatching {
-    val pages = listPageEntries(cbzFile)
-    val entryName = pages.getOrNull(pageIndex) ?: return null
     ZipFile(cbzFile).use { zip ->
+      val pages = listPageEntries(zip)
+      val entryName = pages.getOrNull(pageIndex) ?: return null
       val entry = zip.getEntry(entryName) ?: return null
       if (entry.size > ArchiveSanitizer.MAX_SINGLE_ENTRY_BYTES) return null
 
-      // First pass: bounds only to calculate safe sample size
+      val imageBytes = zip.getInputStream(entry).use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0L
+        while (true) {
+          val read = input.read(buf)
+          if (read == -1) break
+          total += read
+          if (total > ArchiveSanitizer.MAX_SINGLE_ENTRY_BYTES) return null
+          out.write(buf, 0, read)
+        }
+        out.toByteArray()
+      }
+
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      zip.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, bounds) }
+      BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, bounds)
       if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
       var sample = 1
@@ -52,7 +69,7 @@ object CbzParser {
         sample *= 2
       }
       val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-      zip.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, opts) }
+      BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, opts)
     }
   }.getOrNull()
 

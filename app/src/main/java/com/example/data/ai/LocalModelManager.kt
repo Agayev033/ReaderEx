@@ -252,11 +252,11 @@ object LocalModelManager {
       val fileSize = sourceFile.length()
       require(fileSize in 24L..MAX_MODEL_BYTES) { "Invalid model file size." }
 
+      val expectedClean = parseOptionalSha256(expectedSha256)
       val inspection = FileInputStream(sourceFile).use { inp ->
         GgufMetadataParser.inspectHeader(inp, fileSize, contextLength = 4096, deviceRamMb = deviceRamMb).getOrThrow()
       }
       val sha256 = computeSha256(sourceFile)
-      val expectedClean = expectedSha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
       if (expectedClean != null && expectedClean != sha256) {
         error("SHA-256 mismatch (expected ${expectedClean.take(12)}…, got ${sha256.take(12)}…).")
       }
@@ -302,6 +302,7 @@ object LocalModelManager {
     onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
   ): Result<InstalledGgufModel> = withContext(Dispatchers.IO) {
     runCatching {
+      val expectedClean = parseOptionalSha256(expectedSha256)
       val cleanUrl = rawUrl.trim()
       val uri = OpdsUrlPolicy.validatePublicHttpsUrl(cleanUrl).getOrThrow()
       val inferredName = displayName.trim().ifBlank {
@@ -313,63 +314,71 @@ object LocalModelManager {
       val partFile = File(dir, ".dl_$urlHash.part")
       ensureInsideDir(dir, partFile)
 
-      val existingBytes = if (partFile.exists()) partFile.length() else 0L
-      val reqBuilder = Request.Builder().url(cleanUrl)
-      if (existingBytes > 0L) {
-        reqBuilder.header("Range", "bytes=$existingBytes-")
-      }
-
-      var totalExpected = -1L
       var downloaded = 0L
+      var allowRange = true
+      var attempt = 0
       try {
-        publicHttpsClient.newCall(reqBuilder.build()).execute().use { response ->
-          if (!response.isSuccessful && response.code != 206) {
-            if (response.code == 416 && existingBytes > 0L) {
+        while (true) {
+          val existingBytes = if (allowRange && partFile.exists() && partFile.length() > 0L) partFile.length() else 0L
+          val reqBuilder = Request.Builder().url(cleanUrl)
+          if (existingBytes > 0L) {
+            reqBuilder.header("Range", "bytes=$existingBytes-")
+          }
+
+          var retryWithoutRange = false
+          publicHttpsClient.newCall(reqBuilder.build()).execute().use { response ->
+            if (response.code == 416 && existingBytes > 0L && attempt == 0) {
               partFile.delete()
+              allowRange = false
+              attempt++
+              retryWithoutRange = true
+              return@use
             }
-            error("Download failed (HTTP ${response.code}). Check the direct .gguf URL.")
-          }
-          val body = response.body ?: error("Empty response body.")
-          val resumed = response.code == 206 && existingBytes > 0L
-          val contentLen = body.contentLength()
-          totalExpected = if (contentLen > 0L) {
-            if (resumed) existingBytes + contentLen else contentLen
-          } else -1L
-
-          if (totalExpected > MAX_MODEL_BYTES) {
-            error("Remote file exceeds 16 GB safety limit.")
-          }
-          val remainingBytes = if (contentLen > 0L) contentLen else 0L
-          if (remainingBytes > 0L) {
-            val freeBytes = availableStorageBytes(context)
-            if (freeBytes > 0L && remainingBytes + (64L * 1024L * 1024L) > freeBytes) {
-              error("Not enough storage space (need ~${formatBytes(remainingBytes)}, have ${formatBytes(freeBytes)}).")
+            if (!response.isSuccessful && response.code != 206) {
+              error("Download failed (HTTP ${response.code}). Check the direct .gguf URL.")
             }
-          }
+            val body = response.body ?: error("Empty response body.")
+            val resumed = response.code == 206 && existingBytes > 0L
+            val contentLen = body.contentLength()
+            val totalExpected = if (contentLen > 0L) {
+              if (resumed) existingBytes + contentLen else contentLen
+            } else -1L
 
-          downloaded = if (resumed) existingBytes else 0L
-          FileOutputStream(partFile, resumed).use { out ->
-            body.byteStream().use { input ->
-              val buf = ByteArray(BUFFER_BYTES)
-              var read: Int
-              while (input.read(buf).also { read = it } != -1) {
-                currentCoroutineContext().ensureActive()
-                downloaded += read
-                if (downloaded > MAX_MODEL_BYTES) {
-                  error("Download exceeded 16 GB safety limit.")
+            if (totalExpected > MAX_MODEL_BYTES) {
+              error("Remote file exceeds 16 GB safety limit.")
+            }
+            val remainingBytes = if (contentLen > 0L) contentLen else 0L
+            if (remainingBytes > 0L) {
+              val freeBytes = availableStorageBytes(context)
+              if (freeBytes > 0L && remainingBytes + (64L * 1024L * 1024L) > freeBytes) {
+                error("Not enough storage space (need ~${formatBytes(remainingBytes)}, have ${formatBytes(freeBytes)}).")
+              }
+            }
+
+            downloaded = if (resumed) existingBytes else 0L
+            FileOutputStream(partFile, resumed).use { out ->
+              body.byteStream().use { input ->
+                val buf = ByteArray(BUFFER_BYTES)
+                var read: Int
+                while (input.read(buf).also { read = it } != -1) {
+                  currentCoroutineContext().ensureActive()
+                  downloaded += read
+                  if (downloaded > MAX_MODEL_BYTES) {
+                    error("Download exceeded 16 GB safety limit.")
+                  }
+                  out.write(buf, 0, read)
+                  onProgress(downloaded, totalExpected)
                 }
-                out.write(buf, 0, read)
-                onProgress(downloaded, totalExpected)
               }
             }
           }
+          if (!retryWithoutRange) break
         }
 
         val inspection = FileInputStream(partFile).use { inp ->
           GgufMetadataParser.inspectHeader(inp, downloaded, contextLength = 4096, deviceRamMb = deviceRamMb).getOrThrow()
         }
         val sha256 = computeSha256(partFile)
-        val expectedClean = expectedSha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         if (expectedClean != null && expectedClean != sha256) {
           partFile.delete()
           error("SHA-256 verification failed! Expected ${expectedClean.take(12)}…, got ${sha256.take(12)}….")
@@ -484,16 +493,23 @@ object LocalModelManager {
     }
   }.getOrDefault(emptyList())
 
-  private fun uniqueTargetFile(dir: File, safeName: String): File {
-    var candidate = File(dir, safeName)
-    if (!candidate.exists()) return candidate
-    val stem = safeName.removeSuffix(".gguf")
-    var idx = 1
-    while (candidate.exists() && idx < 1000) {
-      candidate = File(dir, "${stem}_$idx.gguf")
-      idx++
+  private fun parseOptionalSha256(expectedSha256: String?): String? {
+    val clean = expectedSha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+    require(clean.matches(Regex("^[0-9a-f]{64}$"))) {
+      "Optional SHA-256 must be 64 hexadecimal characters."
     }
-    return candidate
+    return clean
+  }
+
+  private fun uniqueTargetFile(dir: File, safeName: String): File {
+    val first = File(dir, safeName)
+    if (!first.exists()) return first
+    val stem = safeName.removeSuffix(".gguf")
+    for (idx in 1 until 1000) {
+      val candidate = File(dir, "${stem}_$idx.gguf")
+      if (!candidate.exists()) return candidate
+    }
+    error("Too many existing models named $safeName; remove old copies first.")
   }
 
   private fun computeSha256(file: File): String {

@@ -25,11 +25,14 @@ object ArchiveSanitizer {
     return target
   }
 
-  private val scriptTagRegex = Regex("(?is)<script\\b[^>]*>.*?</script>")
-  private val iframeTagRegex = Regex("(?is)<iframe\\b[^>]*>.*?</iframe>")
-  private val objectTagRegex = Regex("(?is)<(object|embed)\\b[^>]*>.*?</\\1>|<(embed)\\b[^>]*/>")
-  private val eventHandlerRegex = Regex("(?i)\\s+on[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)")
-  private val jsUrlRegex = Regex("(?i)(href|src)\\s*=\\s*(\"\\s*javascript:[^\"]*\"|'\\s*javascript:[^']*')")
+  private val scriptTagRegex = Regex("(?is)<script\\b[^>]*>.*?</script>|<script\\b[^>]*/>")
+  private val iframeTagRegex = Regex("(?is)<iframe\\b[^>]*>.*?</iframe>|<iframe\\b[^>]*/>")
+  private val objectTagRegex = Regex("(?is)<(object|embed)\\b[^>]*>.*?</\\1>|<(object|embed)\\b[^>]*/>")
+  private val metaBaseTagRegex = Regex("(?is)<(meta|base)\\b[^>]*>")
+  private val eventHandlerRegex = Regex("(?i)\\s+on[a-z0-9_-]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)")
+  private val unsafeUrlRegex = Regex(
+    "(?i)\\b(href|src|action|formaction)\\s*=\\s*(?:\"\\s*(?:javascript|vbscript|data:text/html):[^\"]*\"|'\\s*(?:javascript|vbscript|data:text/html):[^']*'|\\s*(?:javascript|vbscript|data:text/html):[^\\s>]+)"
+  )
   private val styleTagRegex = Regex("(?is)<style\\b[^>]*>.*?</style>")
   private val headTagRegex = Regex("(?is)<head\\b[^>]*>.*?</head>")
   private val xmlDeclRegex = Regex("(?is)<\\?xml[^>]*\\?>")
@@ -37,7 +40,7 @@ object ArchiveSanitizer {
   private val whitespaceRegex = Regex("[ \\t\\x0B\\f\\r]+")
   private val newlineCollapseRegex = Regex("\\n{3,}")
 
-  /** Strips active scripts, embedded frames, event handlers, and javascript: URIs before WebView rendering. */
+  /** Strips active scripts, embedded frames, event handlers, and unsafe URIs before WebView rendering. */
   fun sanitizeHtml(raw: String): String {
     var s = raw
       .replace(xmlDeclRegex, "")
@@ -45,9 +48,10 @@ object ArchiveSanitizer {
       .replace(scriptTagRegex, "")
       .replace(iframeTagRegex, "")
       .replace(objectTagRegex, "")
+      .replace(metaBaseTagRegex, "")
       .replace(styleTagRegex, "")
       .replace(eventHandlerRegex, "")
-      .replace(jsUrlRegex, "$1=\"#\"")
+      .replace(unsafeUrlRegex, "$1=\"#\"")
 
     val bodyMatch = Regex("(?is)<body[^>]*>(.*)</body>").find(s)
     if (bodyMatch != null) {

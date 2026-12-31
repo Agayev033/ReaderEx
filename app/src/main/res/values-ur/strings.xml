@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">لائبریری</string>
+    <string name="nav_translator">ترجمہ</string>
+    <string name="nav_ai_studio">اے آئی اسٹوڈیو</string>
+    <string name="nav_vocab">الفاظ</string>
+    <string name="nav_stats">اعداد و شمار</string>
+    <string name="nav_settings">ترتیبات</string>
+    <string name="cd_import_book">کتاب فائل درآمد کریں</string>
+    <string name="cd_search">تلاش کریں</string>
+    <string name="cd_back">واپس جائیں</string>
+    <string name="cd_tts_play">آڈیو قرات چلائیں</string>
+    <string name="cd_tts_pause">قرات روکیں</string>
+    <string name="cd_tts_stop">قرات بند کریں</string>
+    <string name="cd_add_annotation">ہائی لائٹ یا نوٹ شامل کریں</string>
+    <string name="cd_toggle_bookmark">بک مارک تبدیل کریں</string>
+    <string name="cd_opds_catalog">OPDS کیٹلاگ کھولیں</string>
+    <string name="cd_favorite">پسندیدہ تبدیل کریں</string>
+    <string name="cd_delete">حذف کریں</string>
+    <string name="cd_toc">فہرست مضامین</string>
+    <string name="cd_reader_settings">ریڈر ظاہری ترتیبات</string>
+    <string name="cd_empty_library_art">کتابوں، چائے کے کپ اور نوٹ بک کے ساتھ سادہ کتابی الماری</string>
+    <string name="consent_title">بیرونی ترسیل کی تصدیق کریں</string>
+    <string name="consent_cancel">منسوخ</string>
+    <string name="consent_allow">ایک بار اجازت دیں</string>
+    <string name="privacy_local_only">صرف مقامی</string>
+    <string name="privacy_cloud">کلاؤڈ سروس</string>
+</resources>

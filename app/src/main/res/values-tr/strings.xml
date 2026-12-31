@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Kitaplık</string>
+    <string name="nav_translator">Çeviri</string>
+    <string name="nav_ai_studio">YZ Stüdyo</string>
+    <string name="nav_vocab">Kelimeler</string>
+    <string name="nav_stats">İstatistik</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="cd_import_book">Kitap dosyasını içe aktar</string>
+    <string name="cd_search">Ara</string>
+    <string name="cd_back">Geri git</string>
+    <string name="cd_tts_play">Sesli okumayı başlat</string>
+    <string name="cd_tts_pause">Sesli okumayı duraklat</string>
+    <string name="cd_tts_stop">Sesli okumayı durdur</string>
+    <string name="cd_add_annotation">Vurgu veya not ekle</string>
+    <string name="cd_toggle_bookmark">Yer imini değiştir</string>
+    <string name="cd_opds_catalog">OPDS kataloğunu aç</string>
+    <string name="cd_favorite">Favorilere ekle</string>
+    <string name="cd_delete">Sil</string>
+    <string name="cd_toc">İçindekiler</string>
+    <string name="cd_reader_settings">Okuyucu görünüm ayarları</string>
+    <string name="cd_empty_library_art">Kitaplar, çay fincanı ve not defterli minimalist kitaplık çizimi</string>
+    <string name="consent_title">Harici İletimi Onayla</string>
+    <string name="consent_cancel">İptal</string>
+    <string name="consent_allow">Bir Kez İzin Ver</string>
+    <string name="privacy_local_only">Yalnızca Yerel</string>
+    <string name="privacy_cloud">Bulut Sağlayıcı</string>
+</resources>

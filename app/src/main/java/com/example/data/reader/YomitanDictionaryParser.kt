@@ -53,10 +53,14 @@ object YomitanDictionaryParser {
         .filter { !it.isDirectory }
         .map { it.name }
         .filter { name ->
-          val base = name.substringAfterLast('/')
-          !name.contains("../") && base.startsWith("term_bank_") && base.endsWith(".json")
+          val clean = name.replace('\\', '/')
+          val base = clean.substringAfterLast('/')
+          !clean.startsWith("/") &&
+            clean.split('/').none { it == ".." } &&
+            base.startsWith("term_bank_") &&
+            base.endsWith(".json")
         }
-        .sorted()
+        .sortedWith(CbzParser::naturalCompare)
         .toList()
 
       require(bankNames.isNotEmpty()) {

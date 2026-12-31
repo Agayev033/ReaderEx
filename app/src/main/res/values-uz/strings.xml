@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Kutubxona</string>
+    <string name="nav_translator">Tarjima</string>
+    <string name="nav_ai_studio">AI Studiya</string>
+    <string name="nav_vocab">Lugʻat</string>
+    <string name="nav_stats">Statistika</string>
+    <string name="nav_settings">Sozlamalar</string>
+    <string name="cd_import_book">Kitob faylini import qilish</string>
+    <string name="cd_search">Qidirish</string>
+    <string name="cd_back">Orqaga qaytish</string>
+    <string name="cd_tts_play">Ovozli oʻqishni boshlash</string>
+    <string name="cd_tts_pause">Ovozli oʻqishni toʻxtatib turish</string>
+    <string name="cd_tts_stop">Ovozli oʻqishni toʻxtatish</string>
+    <string name="cd_add_annotation">Belgilash yoki qayd qoʻshish</string>
+    <string name="cd_toggle_bookmark">Xatchoʻpni almashtirish</string>
+    <string name="cd_opds_catalog">OPDS katalogini ochish</string>
+    <string name="cd_favorite">Sevimlilarga qoʻshish</string>
+    <string name="cd_delete">Oʻchirish</string>
+    <string name="cd_toc">Mundarija</string>
+    <string name="cd_reader_settings">Oʻquvchi koʻrinishi sozlamalari</string>
+    <string name="cd_empty_library_art">Kitoblar, choy finjoni va daftar tasvirlangan minimalist javon</string>
+    <string name="consent_title">Tashqi uzatishni tasdiqlang</string>
+    <string name="consent_cancel">Bekor qilish</string>
+    <string name="consent_allow">Bir marta ruxsat berish</string>
+    <string name="privacy_local_only">Faqat mahalliy</string>
+    <string name="privacy_cloud">Bulut provayderi</string>
+</resources>

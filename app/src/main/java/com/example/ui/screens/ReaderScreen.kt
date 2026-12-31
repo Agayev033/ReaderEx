@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -10,8 +11,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,12 +23,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,12 +42,18 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
@@ -56,43 +67,61 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
+import com.example.data.audio.TtsEngineMode
 import com.example.data.audio.TtsUiState
 import com.example.data.db.AnnotationEntity
 import com.example.data.db.BookEntity
 import com.example.data.db.ChapterEntity
 import com.example.data.db.ChapterTranslationEntity
+import com.example.data.db.DictionaryEntryEntity
+import com.example.data.db.NotebookEntity
+import com.example.data.reader.BionicTextTransformer
 import com.example.data.reader.BookTranslationChunker
 import com.example.data.reader.CbzParser
 import com.example.data.reader.OfflineOcrManager
 import com.example.data.reader.PdfPageRenderer
+import com.example.data.reader.QuoteCardGenerator
+import com.example.data.reader.WebLookupEntry
+import com.example.data.repository.ReadingStatsCalculator
+import com.example.ui.components.NotebookEditorSheet
+import com.example.ui.state.LocalAppStrings
 import com.example.ui.state.ReaderAppearance
 import com.example.ui.theme.ReaderThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 enum class ReadingDisplayMode(val label: String) {
   ORIGINAL("Original"),
@@ -111,6 +140,11 @@ fun ReaderScreen(
   annotations: List<AnnotationEntity>,
   appearance: ReaderAppearance,
   ttsState: TtsUiState,
+  snackbarHostState: SnackbarHostState? = null,
+  dictionaryQuery: String = "",
+  dictionaryResults: List<DictionaryEntryEntity> = emptyList(),
+  onDictionaryQueryChange: (String) -> Unit = {},
+  onSaveVocab: (word: String, definition: String, phonetic: String) -> Unit = { _, _, _ -> },
   onBack: () -> Unit,
   onUpdateAppearance: ((ReaderAppearance) -> ReaderAppearance) -> Unit,
   onChangeChapter: (Int) -> Unit,
@@ -128,8 +162,25 @@ fun ReaderScreen(
   onSetTtsRate: (Float) -> Unit,
   onSetSleepTimer: (Int) -> Unit,
   onRecordReadingSeconds: (Long) -> Unit,
+  notebooks: List<NotebookEntity> = emptyList(),
+  onSaveNotebook: (NotebookEntity) -> Unit = {},
+  onDeleteNotebook: (String) -> Unit = {},
+  onOpenParallelReader: () -> Unit = {},
+  webLookupEntries: List<WebLookupEntry> = emptyList(),
+  webLookupBusy: Boolean = false,
+  webLookupError: String? = null,
+  onLookupWiktionary: (String) -> Unit = {},
+  onLookupWikipedia: (String) -> Unit = {},
+  ttsEngineMode: TtsEngineMode = TtsEngineMode.DEVICE_OFFLINE,
+  onSelectTtsEngine: (TtsEngineMode) -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
+  val appStrings = LocalAppStrings.current
+  fun modeLabel(mode: ReadingDisplayMode): String = when (mode) {
+    ReadingDisplayMode.ORIGINAL -> appStrings.readerModeOriginal
+    ReadingDisplayMode.TRANSLATED -> appStrings.readerModeTranslated
+    ReadingDisplayMode.BILINGUAL -> appStrings.readerModeBilingual
+  }
 
   val openTimestamp = remember(book.id) { System.currentTimeMillis() }
   DisposableEffect(book.id) {
@@ -139,8 +190,19 @@ fun ReaderScreen(
     }
   }
 
-  var chapterIdx by remember(book.id, book.currentChapter) {
-    mutableIntStateOf(book.currentChapter.coerceIn(0, (chapters.size - 1).coerceAtLeast(0)))
+  var chapterIdx by remember(book.id) {
+    mutableIntStateOf(book.currentChapter.coerceAtLeast(0))
+  }
+  var initialChapterRestored by remember(book.id) { mutableStateOf(false) }
+  LaunchedEffect(book.id, chapters.size) {
+    if (chapters.isNotEmpty()) {
+      if (!initialChapterRestored) {
+        chapterIdx = book.currentChapter.coerceIn(0, chapters.lastIndex)
+        initialChapterRestored = true
+      } else if (chapterIdx >= chapters.size) {
+        chapterIdx = chapters.lastIndex
+      }
+    }
   }
   var pdfPage by remember(book.id, book.currentPage) {
     mutableIntStateOf(book.currentPage.coerceIn(0, (book.totalPages - 1).coerceAtLeast(0)))
@@ -150,10 +212,14 @@ fun ReaderScreen(
   var showStyleSheet by remember { mutableStateOf(false) }
   var showAnnotateSheet by remember { mutableStateOf(false) }
   var showSearchSheet by remember { mutableStateOf(false) }
-  var showTtsBar by remember { mutableStateOf(false) }
   var showOcrSheet by remember { mutableStateOf(false) }
+  var showDictionarySheet by remember { mutableStateOf(false) }
+  var showNotebookSheet by remember { mutableStateOf(false) }
+  var showToolsSheet by remember { mutableStateOf(false) }
+  var showTtsBar by remember { mutableStateOf(false) }
   var displayMode by remember(book.id, initialDisplayMode) { mutableStateOf(initialDisplayMode) }
   val isPageBased = book.format == "PDF" || book.format == "CBZ"
+  val activityContext = androidx.compose.ui.platform.LocalContext.current
 
   val scopedTranslations = remember(chapterTranslations, preferredTranslationLang) {
     if (chapterTranslations.isEmpty()) emptyList()
@@ -168,14 +234,15 @@ fun ReaderScreen(
     scopedTranslations.firstOrNull { it.spineIndex == chapterIdx }
   }
   val bg = remember(appearance) {
-    runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(appearance.effectiveBgHex)) }
+    runCatching { Color(android.graphics.Color.parseColor(appearance.effectiveBgHex)) }
       .getOrDefault(appearance.themeMode.bgColor)
   }
   val fg = remember(appearance) {
-    runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(appearance.effectiveFgHex)) }
+    runCatching { Color(android.graphics.Color.parseColor(appearance.effectiveFgHex)) }
       .getOrDefault(appearance.themeMode.fgColor)
   }
 
+  Box(modifier = Modifier.fillMaxSize()) {
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -214,41 +281,8 @@ fun ReaderScreen(
             )
           }
           if (!isPageBased) {
-            if (scopedTranslations.isNotEmpty()) {
-              IconButton(
-                onClick = {
-                  displayMode = when (displayMode) {
-                    ReadingDisplayMode.ORIGINAL -> ReadingDisplayMode.TRANSLATED
-                    ReadingDisplayMode.TRANSLATED -> ReadingDisplayMode.BILINGUAL
-                    ReadingDisplayMode.BILINGUAL -> ReadingDisplayMode.ORIGINAL
-                  }
-                },
-                modifier = Modifier.testTag("reader_cycle_translation_mode_button"),
-              ) {
-                Icon(
-                  Icons.Outlined.Translate,
-                  contentDescription = "Switch language mode (${displayMode.label})",
-                  tint = if (displayMode != ReadingDisplayMode.ORIGINAL) MaterialTheme.colorScheme.secondary else fg,
-                )
-              }
-            }
-            IconButton(onClick = { showSearchSheet = true }, modifier = Modifier.testTag("reader_search_button")) {
-              Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.cd_search), tint = fg)
-            }
             IconButton(onClick = { showTtsBar = !showTtsBar }, modifier = Modifier.testTag("reader_tts_button")) {
-              Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.cd_tts_play), tint = fg)
-            }
-          }
-          if (isPageBased) {
-            IconButton(
-              onClick = { showOcrSheet = true },
-              modifier = Modifier.testTag("reader_ocr_button"),
-            ) {
-              Icon(
-                Icons.Outlined.DocumentScanner,
-                contentDescription = "Extract text with offline OCR",
-                tint = fg,
-              )
+              Icon(Icons.Outlined.Headphones, contentDescription = appStrings.readAloud, tint = if (showTtsBar) MaterialTheme.colorScheme.primary else fg)
             }
           }
           val currentLocIdx = if (isPageBased) pdfPage else chapterIdx
@@ -266,16 +300,16 @@ fun ReaderScreen(
               tint = if (existingBookmark != null) MaterialTheme.colorScheme.secondary else fg,
             )
           }
-          IconButton(onClick = { showAnnotateSheet = true }, modifier = Modifier.testTag("reader_annotate_button")) {
-            Icon(Icons.Outlined.BookmarkAdd, contentDescription = stringResource(R.string.cd_add_annotation), tint = fg)
-          }
           if (!isPageBased) {
             IconButton(onClick = { showStyleSheet = true }, modifier = Modifier.testTag("reader_style_button")) {
-              Icon(Icons.Outlined.TextFields, contentDescription = stringResource(R.string.cd_reader_settings), tint = fg)
+              Icon(Icons.Outlined.TextFields, contentDescription = appStrings.readerStyle, tint = fg)
             }
           }
           IconButton(onClick = { showTocSheet = true }, modifier = Modifier.testTag("reader_toc_button")) {
-            Icon(Icons.Outlined.FormatListBulleted, contentDescription = stringResource(R.string.cd_toc), tint = fg)
+            Icon(Icons.Outlined.FormatListBulleted, contentDescription = appStrings.readerChapters, tint = fg)
+          }
+          IconButton(onClick = { showToolsSheet = true }, modifier = Modifier.testTag("reader_more_tools_button")) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = appStrings.readerMoreTools, tint = fg)
           }
         }
       }
@@ -297,6 +331,9 @@ fun ReaderScreen(
         else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           Text("No readable content loaded.", color = fg)
         }
+      }
+      if (appearance.readingRulerEnabled) {
+        ReadingRulerOverlay(fgColor = fg)
       }
     }
 
@@ -387,9 +424,9 @@ fun ReaderScreen(
               ) {
                 Text(
                   when {
-                    displayMode == ReadingDisplayMode.BILINGUAL && currentTranslation != null -> "Read Bilingual"
-                    displayMode == ReadingDisplayMode.TRANSLATED && currentTranslation != null -> "Read ${currentTranslation.targetLang.uppercase()}"
-                    else -> "Read Aloud"
+                    displayMode == ReadingDisplayMode.BILINGUAL && currentTranslation != null -> modeLabel(ReadingDisplayMode.BILINGUAL)
+                    displayMode == ReadingDisplayMode.TRANSLATED && currentTranslation != null -> "${appStrings.readAloud} (${currentTranslation.targetLang.uppercase()})"
+                    else -> appStrings.readAloud
                   }
                 )
               }
@@ -407,6 +444,19 @@ fun ReaderScreen(
               onClick = { onSetSleepTimer(if (ttsState.sleepMinutesRemaining > 0) 0 else 15) },
               label = { Text(if (ttsState.sleepMinutesRemaining > 0) "${ttsState.sleepMinutesRemaining}m" else "Timer") },
             )
+          }
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+          ) {
+            items(TtsEngineMode.entries) { engine ->
+              FilterChip(
+                selected = ttsEngineMode == engine,
+                onClick = { onSelectTtsEngine(engine) },
+                label = { Text(engine.label) },
+                modifier = Modifier.testTag("tts_engine_${engine.name.lowercase()}"),
+              )
+            }
           }
         }
       }
@@ -435,11 +485,22 @@ fun ReaderScreen(
             },
             modifier = Modifier.testTag("reader_prev_button"),
           ) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous", tint = if (canPrev) fg else fg.copy(alpha = 0.3f))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = appStrings.readerPrev, tint = if (canPrev) fg else fg.copy(alpha = 0.3f))
           }
+          val progressFrac = if (isPageBased) {
+            if (book.totalPages > 1) (pdfPage + 1).toFloat() / book.totalPages.toFloat() else 1f
+          } else {
+            val totalCh = chapters.size.coerceAtLeast(1)
+            if (totalCh > 1) (chapterIdx + 1).toFloat() / totalCh.toFloat() else 1f
+          }.coerceIn(0f, 1f)
+          val pct = (progressFrac * 100f).toInt().coerceIn(0, 100)
+          val etaMins = remember(book.totalWords, progressFrac) {
+            ReadingStatsCalculator.estimateRemainingMinutes(book.totalWords, progressFrac)
+          }
+          val etaSuffix = etaMins?.let { " • ~${it}m" }.orEmpty()
           Text(
-            text = if (isPageBased) "Page ${pdfPage + 1} / ${book.totalPages}"
-            else "Chapter ${chapterIdx + 1} / ${chapters.size.coerceAtLeast(1)}  •  ${annotations.size} notes",
+            text = if (isPageBased) "${pdfPage + 1}/${book.totalPages} ($pct%)$etaSuffix"
+            else "${chapterIdx + 1}/${chapters.size.coerceAtLeast(1)} ($pct%)$etaSuffix • ${annotations.size} ${appStrings.readerHighlights}",
             style = MaterialTheme.typography.labelSmall,
             color = fg.copy(alpha = 0.8f),
           )
@@ -456,16 +517,26 @@ fun ReaderScreen(
             },
             modifier = Modifier.testTag("reader_next_button"),
           ) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next", tint = if (canNext) fg else fg.copy(alpha = 0.3f))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = appStrings.readerNext, tint = if (canNext) fg else fg.copy(alpha = 0.3f))
           }
         }
       }
     }
   }
+    snackbarHostState?.let { host ->
+      SnackbarHost(
+        hostState = host,
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .windowInsetsPadding(WindowInsets.navigationBars)
+          .padding(bottom = 58.dp),
+      )
+    }
+  }
 
   if (showTocSheet) {
     ModalBottomSheet(onDismissRequest = { showTocSheet = false }) {
-      Text("Contents & Annotations", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
+      Text(appStrings.readerChapters, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
       Spacer(Modifier.height(10.dp))
       LazyColumn(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(340.dp)) {
         if (isPageBased) {
@@ -516,6 +587,35 @@ fun ReaderScreen(
                 Text("“${ann.quote}”", style = MaterialTheme.typography.bodyMedium)
                 if (ann.note.isNotBlank()) Text(ann.note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
               }
+              IconButton(onClick = {
+                QuoteCardGenerator.shareQuoteCardImage(
+                  context = activityContext,
+                  quote = ann.quote,
+                  bookTitle = book.title,
+                  author = book.author,
+                  chapterTitle = currentChapter?.title ?: "Ch ${ann.chapterIndex + 1}",
+                  appearance = appearance,
+                ).onSuccess { cardIntent ->
+                  activityContext.startActivity(Intent.createChooser(cardIntent, "Share stylized quote card"))
+                }
+              }) {
+                Icon(Icons.Outlined.Image, contentDescription = "Share PNG quote card")
+              }
+              IconButton(onClick = {
+                val shareText = buildString {
+                  append("“").append(ann.quote).append("”")
+                  if (ann.note.isNotBlank()) append("\n\n").append(ann.note)
+                  append("\n— ").append(book.title)
+                  if (book.author.isNotBlank()) append(" (${book.author})")
+                }
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                  type = "text/plain"
+                  putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                activityContext.startActivity(Intent.createChooser(sendIntent, "Share quote"))
+              }) {
+                Icon(Icons.Outlined.Share, contentDescription = "Share quote")
+              }
               androidx.compose.material3.TextButton(onClick = { onDeleteAnnotation(ann.id) }) {
                 Text("Delete")
               }
@@ -529,10 +629,15 @@ fun ReaderScreen(
 
   if (showStyleSheet) {
     ModalBottomSheet(onDismissRequest = { showStyleSheet = false }) {
-      Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Reader Appearance", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          ReaderThemeMode.entries.forEach { mode ->
+      Column(
+        modifier = Modifier
+          .padding(horizontal = 20.dp, vertical = 12.dp)
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Text(appStrings.readerStyle, style = MaterialTheme.typography.titleLarge)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(ReaderThemeMode.entries) { mode ->
             FilterChip(
               selected = appearance.themeMode == mode,
               onClick = { onUpdateAppearance { it.copy(themeMode = mode) } },
@@ -593,14 +698,44 @@ fun ReaderScreen(
             )
           }
         }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Reading Ruler", style = MaterialTheme.typography.labelLarge)
+            Text("Draggable focus guide line over the page", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+          Switch(
+            checked = appearance.readingRulerEnabled,
+            onCheckedChange = { enabled -> onUpdateAppearance { it.copy(readingRulerEnabled = enabled) } },
+            modifier = Modifier.testTag("reader_ruler_toggle"),
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Bionic Reading Stems", style = MaterialTheme.typography.labelLarge)
+            Text("Bold word openings for faster eye fixation", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+          Switch(
+            checked = appearance.bionicReadingEnabled,
+            onCheckedChange = { enabled -> onUpdateAppearance { it.copy(bionicReadingEnabled = enabled) } },
+            modifier = Modifier.testTag("reader_bionic_toggle"),
+          )
+        }
         if (scopedTranslations.isNotEmpty()) {
-          Text("Language View", style = MaterialTheme.typography.labelLarge)
+          Text(appStrings.translatorTitle, style = MaterialTheme.typography.labelLarge)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReadingDisplayMode.entries.forEach { m ->
               FilterChip(
                 selected = displayMode == m,
                 onClick = { displayMode = m },
-                label = { Text(m.label) },
+                label = { Text(modeLabel(m)) },
                 modifier = Modifier.testTag("reader_lang_mode_${m.name.lowercase()}"),
               )
             }
@@ -660,11 +795,36 @@ fun ReaderScreen(
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             androidx.compose.material3.OutlinedButton(
               onClick = {
+                onDictionaryQueryChange(quote.trim().split(Regex("\\s+")).firstOrNull().orEmpty())
+                showAnnotateSheet = false
+                showDictionarySheet = true
+              },
+              modifier = Modifier.weight(1f).testTag("quote_lookup_button"),
+            ) { Text("Dictionary") }
+            androidx.compose.material3.OutlinedButton(
+              onClick = {
                 showAnnotateSheet = false
                 onTranslateQuote(quote)
               },
               modifier = Modifier.weight(1f).testTag("quote_translate_button"),
             ) { Text("Translate") }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            androidx.compose.material3.OutlinedButton(
+              onClick = {
+                QuoteCardGenerator.shareQuoteCardImage(
+                  context = activityContext,
+                  quote = quote,
+                  bookTitle = book.title,
+                  author = book.author,
+                  chapterTitle = currentChapter?.title ?: "Chapter ${chapterIdx + 1}",
+                  appearance = appearance,
+                ).onSuccess { cardIntent ->
+                  activityContext.startActivity(Intent.createChooser(cardIntent, "Share quote card PNG"))
+                }
+              },
+              modifier = Modifier.weight(1f).testTag("quote_card_png_button"),
+            ) { Text("Quote Card PNG") }
             androidx.compose.material3.OutlinedButton(
               onClick = {
                 showAnnotateSheet = false
@@ -677,6 +837,179 @@ fun ReaderScreen(
         Spacer(Modifier.height(10.dp))
       }
     }
+  }
+
+  if (showDictionarySheet) {
+    ModalBottomSheet(onDismissRequest = { showDictionarySheet = false }) {
+      Column(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).height(460.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text("Dictionary & Web Reference", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(
+          value = dictionaryQuery,
+          onValueChange = onDictionaryQueryChange,
+          placeholder = { Text("Enter word or Japanese term…") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("reader_dict_input"),
+        )
+        if (dictionaryQuery.isNotBlank()) {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            androidx.compose.material3.OutlinedButton(
+              onClick = { onLookupWiktionary(dictionaryQuery) },
+              enabled = !webLookupBusy,
+              modifier = Modifier.weight(1f).testTag("reader_wiktionary_button"),
+            ) { Text(if (webLookupBusy) "Looking up…" else "Wiktionary (Web)") }
+            androidx.compose.material3.OutlinedButton(
+              onClick = { onLookupWikipedia(dictionaryQuery) },
+              enabled = !webLookupBusy,
+              modifier = Modifier.weight(1f).testTag("reader_wikipedia_button"),
+            ) { Text("Wikipedia (Web)") }
+          }
+        }
+        webLookupError?.let { err ->
+          Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
+        if (dictionaryResults.isEmpty() && webLookupEntries.isEmpty()) {
+          Text(
+            if (dictionaryQuery.isBlank()) "Import Yomitan .zip, TSV, or JSON dictionaries in Vocab tab, or tap Wiktionary / Wikipedia for online definitions."
+            else "No offline matches for \"$dictionaryQuery\". Tap Wiktionary or Wikipedia above for live lookup.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        } else {
+          LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(dictionaryResults, key = { it.id }) { entry ->
+              Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.Top,
+                ) {
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                      buildString {
+                        append(entry.headword)
+                        if (entry.phonetic.isNotBlank()) append("  [${entry.phonetic}]")
+                      },
+                      style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(entry.definition, style = MaterialTheme.typography.bodyMedium)
+                    Text(entry.sourceName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                  androidx.compose.material3.TextButton(
+                    onClick = { onSaveVocab(entry.headword, entry.definition, entry.phonetic) },
+                    modifier = Modifier.testTag("reader_dict_save_${entry.id}"),
+                  ) {
+                    Text("+ Card")
+                  }
+                }
+              }
+            }
+            items(webLookupEntries, key = { "${it.source}_${it.title}_${it.subtitle}" }) { web ->
+              Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.Top,
+                ) {
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("${web.title} (${web.source} • ${web.subtitle})", style = MaterialTheme.typography.titleSmall)
+                    Text(web.summary, style = MaterialTheme.typography.bodySmall)
+                  }
+                  androidx.compose.material3.TextButton(
+                    onClick = { onSaveVocab(web.title, web.summary, web.subtitle) },
+                  ) {
+                    Text("+ Card")
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (showToolsSheet) {
+    ModalBottomSheet(onDismissRequest = { showToolsSheet = false }) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 8.dp)
+          .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text(appStrings.readerMoreTools, style = MaterialTheme.typography.titleLarge)
+        if (!isPageBased && scopedTranslations.isNotEmpty()) {
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(ReadingDisplayMode.entries) { m ->
+              FilterChip(
+                selected = displayMode == m,
+                onClick = { displayMode = m; showToolsSheet = false },
+                label = { Text(modeLabel(m)) },
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.testTag("reader_cycle_translation_mode_button"),
+              )
+            }
+          }
+        }
+        val toolItems = buildList {
+          if (!isPageBased) {
+            add(Triple(appStrings.searchInBook, Icons.Outlined.Search, "reader_search_button") to { showToolsSheet = false; showSearchSheet = true })
+            add(Triple(appStrings.readerDictionary, Icons.Outlined.MenuBook, "reader_dictionary_button") to { showToolsSheet = false; showDictionarySheet = true })
+          } else {
+            add(Triple("Offline OCR", Icons.Outlined.DocumentScanner, "reader_ocr_button") to { showToolsSheet = false; showOcrSheet = true })
+          }
+          add(Triple(appStrings.bookmarksAndNotes, Icons.Outlined.BookmarkAdd, "reader_annotate_button") to { showToolsSheet = false; showAnnotateSheet = true })
+          add(Triple(appStrings.notebooksTab, Icons.Outlined.EditNote, "reader_notebook_button") to { showToolsSheet = false; showNotebookSheet = true })
+          add(Triple(appStrings.splitReader, Icons.Outlined.ViewColumn, "reader_split_view_button") to { showToolsSheet = false; onOpenParallelReader() })
+        }
+        toolItems.forEach { (meta, action) ->
+          val (label, icon, tag) = meta
+          Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(onClick = action)
+              .testTag(tag),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+              Text(label, style = MaterialTheme.typography.titleSmall)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (showNotebookSheet) {
+    val existingNotebook = remember(notebooks, book.id) { notebooks.firstOrNull { it.bookId == book.id } }
+    NotebookEditorSheet(
+      initialNotebook = existingNotebook,
+      bookId = book.id,
+      bookTitle = book.title,
+      onAutoSave = onSaveNotebook,
+      onDeleteNotebook = { id ->
+        onDeleteNotebook(id)
+        showNotebookSheet = false
+      },
+      onDismiss = { showNotebookSheet = false },
+    )
   }
 
   if (showSearchSheet) {
@@ -889,6 +1222,8 @@ private fun SandboxedHtmlViewport(
     displayMode == ReadingDisplayMode.BILINGUAL && translation != null ->
       BookTranslationChunker.toBilingualHtml(chapter.plainText, translation.translatedText, translation.targetLang)
     else -> chapter.sanitizedHtml
+  }.let { rawBody ->
+    if (appearance.bionicReadingEnabled) BionicTextTransformer.applyToHtml(rawBody) else rawBody
   }
   val htmlDoc = remember(chapter.id, translation?.id, displayMode, appearance) {
     """
@@ -939,15 +1274,48 @@ private fun SandboxedHtmlViewport(
         settings.setSupportZoom(true)
         settings.builtInZoomControls = false
         webViewClient = object : WebViewClient() {
-          override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+          override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            val target = request?.url?.toString().orEmpty()
+            return !target.startsWith("about:blank#")
+          }
         }
       }
     },
     update = { webView ->
-      webView.loadDataWithBaseURL(null, htmlDoc, "text/html", "UTF-8", null)
+      if (webView.tag != htmlDoc) {
+        webView.tag = htmlDoc
+        webView.loadDataWithBaseURL(null, htmlDoc, "text/html", "UTF-8", null)
+      }
     },
     modifier = Modifier.fillMaxSize(),
   )
+}
+
+@Composable
+private fun ReadingRulerOverlay(fgColor: Color) {
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    val maxPx = with(density) { (maxHeight - 72.dp).toPx().coerceAtLeast(100f) }
+    var offsetYPx by remember { mutableFloatStateOf(maxPx * 0.38f) }
+
+    Box(
+      modifier = Modifier
+        .offset { IntOffset(0, offsetYPx.roundToInt()) }
+        .fillMaxWidth()
+        .height(54.dp)
+        .background(fgColor.copy(alpha = 0.08f))
+        .pointerInput(maxPx) {
+          detectVerticalDragGestures { change, dragAmount ->
+            change.consume()
+            offsetYPx = (offsetYPx + dragAmount).coerceIn(0f, maxPx)
+          }
+        }
+        .testTag("reading_ruler_overlay"),
+    ) {
+      HorizontalDivider(color = fgColor.copy(alpha = 0.32f), thickness = 1.dp, modifier = Modifier.align(Alignment.TopCenter))
+      HorizontalDivider(color = fgColor.copy(alpha = 0.32f), thickness = 1.dp, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+  }
 }
 
 @Composable

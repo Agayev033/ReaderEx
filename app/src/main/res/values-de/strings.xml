@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">ReaderEX</string>
+    <string name="nav_library">Bibliothek</string>
+    <string name="nav_translator">Übersetzen</string>
+    <string name="nav_ai_studio">KI-Studio</string>
+    <string name="nav_vocab">Vokabeln</string>
+    <string name="nav_stats">Statistik</string>
+    <string name="nav_settings">Einstellungen</string>
+    <string name="cd_search">Suchen</string>
+    <string name="cd_back">Zurück</string>
+    <string name="consent_title">Externe Übertragung bestätigen</string>
+    <string name="consent_cancel">Abbrechen</string>
+    <string name="consent_allow">Einmal erlauben</string>
+</resources>
