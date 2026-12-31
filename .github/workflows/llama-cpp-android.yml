@@ -87,21 +87,16 @@ jobs:
             NDK_VULKAN_HDR="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/vulkan/vulkan_core.h"
             VK_HEADER_VERSION="$(grep -m1 '^#define VK_HEADER_VERSION ' "${NDK_VULKAN_HDR}" | awk '{print $3}')"
             test -n "${VK_HEADER_VERSION}"
-            mkdir -p vulkan-hpp/include/vulkan
             for TAG in "v1.4.${VK_HEADER_VERSION}" "v1.3.${VK_HEADER_VERSION}"; do
-              if curl --proto '=https' --tlsv1.2 --retry 3 --fail --silent --show-error \
-                "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Hpp/${TAG}/vulkan/vulkan.hpp" \
-                -o vulkan-hpp/include/vulkan/vulkan.hpp && \
-                curl --proto '=https' --tlsv1.2 --retry 3 --fail --silent --show-error \
-                "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Hpp/${TAG}/vulkan/vulkan_hpp_macros.hpp" \
-                -o vulkan-hpp/include/vulkan/vulkan_hpp_macros.hpp; then
+              if git clone --depth 1 --branch "${TAG}" \
+                https://github.com/KhronosGroup/Vulkan-Hpp.git vulkan-hpp; then
                 echo "Using Vulkan-Hpp ${TAG}"
                 break
               fi
             done
-            test -s vulkan-hpp/include/vulkan/vulkan.hpp
-            test -s vulkan-hpp/include/vulkan/vulkan_hpp_macros.hpp
-            EXTRA_CXX_FLAGS="-I${PWD}/vulkan-hpp/include"
+            test -s vulkan-hpp/vulkan/vulkan.hpp
+            test -s vulkan-hpp/vulkan/vulkan_hpp_macros.hpp
+            EXTRA_CXX_FLAGS="-I${PWD}/vulkan-hpp"
           fi
           cmake -S llama-src -B build-android \
             -G Ninja \
