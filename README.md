@@ -6,7 +6,7 @@ An offline-first, privacy-respecting, Rust-first AI reading ecosystem for Androi
 
 ## Downloads
 
-- **Signed release APK + SHA-256:** [GitHub Releases](https://github.com/Agayev033/ReaderEx/releases) — produced automatically from version tags (`v*`), with all four native `arm64-v8a` libraries bundled.
+- **Signed release APK + SHA-256:** [Latest Release (v1.0.0)](https://github.com/Agayev033/ReaderEx/releases/latest) — `app-release.apk` (signed with the `upload` key) plus `.sha256`, produced automatically from version tags (`v*`), with all four native `arm64-v8a` libraries bundled.
 - **Debug APK (no signing required):** [Build Android APK workflow](https://github.com/Agayev033/ReaderEx/actions/workflows/android-apk.yml) → **Run workflow** → download the `readerex-debug-apk` artifact.
 - Installation instructions and local build prerequisites: `INSTALLATION.md`.
 
