@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <cache-path name="quote_cards" path="quote_cards/" />
-    <files-path name="shared_books" path="books/" />
+    <cache-path name="shared_cache" path="quote_cards/" />
 </paths>
