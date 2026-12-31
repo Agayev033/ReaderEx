@@ -21,7 +21,7 @@ To build a signed release APK (`app-release.apk`) via GitHub Actions:
 2. Add three Repository Secrets under **Settings → Secrets and variables → Actions**:
    - `RELEASE_KEYSTORE_BASE64` — base64-encoded contents of your `.jks` file (`base64 -w 0 my-upload-key.jks`)
    - `STORE_PASSWORD` — keystore password
-   - `KEY_PASSWORD` — key password
+   - `KEY_PASSWORD` — key password (must match `STORE_PASSWORD` for PKCS12 keystores, which `keytool` creates by default; use `-storetype JKS` for distinct passwords)
 3. Either run **Build Android APK** manually with `build_type = release`, or push a version tag (e.g., `git tag v0.1.0 && git push origin v0.1.0`).
 4. Tagged builds (`v*`) automatically create a GitHub Release and attach the compiled `.apk` and `.sha256` checksum files.
 

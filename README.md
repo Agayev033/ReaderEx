@@ -33,7 +33,7 @@ An offline-first, privacy-respecting, Rust-first AI reading ecosystem for Androi
 Release APKs are signed with an upload keystore whose key alias is `upload` (see `app/build.gradle.kts`). Generate one locally:
 
 ```bash
-keytool -genkeypair -keystore my-upload-key.jks -alias upload \
+keytool -genkeypair -storetype PKCS12 -keystore my-upload-key.jks -alias upload \
   -keyalg RSA -keysize 2048 -validity 10000
 base64 -w 0 my-upload-key.jks > my-upload-key.jks.base64
 ```
@@ -41,7 +41,7 @@ base64 -w 0 my-upload-key.jks > my-upload-key.jks.base64
 Add three repository secrets under **Settings → Secrets and variables → Actions**:
 - `RELEASE_KEYSTORE_BASE64` — contents of `my-upload-key.jks.base64`
 - `STORE_PASSWORD` — keystore password
-- `KEY_PASSWORD` — key password
+- `KEY_PASSWORD` — key password (for PKCS12 keystores this must match `STORE_PASSWORD`; use `-storetype JKS` if you need distinct passwords)
 
 Never commit the `.jks` file or plaintext passwords. Pushing a `v*` tag (or dispatching `Build Android APK` with `build_type: release`) builds the signed `app-release.apk`; tag builds automatically publish it to the [Releases page](https://github.com/Agayev033/ReaderEx/releases) together with its `.sha256` checksum.
 
