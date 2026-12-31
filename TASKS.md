@@ -40,7 +40,7 @@
 - [x] Fix `.github/workflows/android-apk.yml` startup_failure (remove invalid `continue-on-error` from reusable workflow call jobs).
 - [x] Fix Rust CI clippy failure on Rust 1.101 (`#[unsafe(no_mangle)]` + JNI-only `unsafe_code` lint exception; remove unused `thiserror`).
 - [x] Export `ANDROID_NDK_ROOT` alongside `ANDROID_NDK_HOME` in native build workflows.
-- [x] Fix `djvulibre-android.yml` autoconf build/host detection and `llama-cpp-android.yml` missing Vulkan-Hpp `vulkan.hpp` header.
+- [x] Fix `djvulibre-android.yml` autoconf build/host detection and `llama-cpp-android.yml` (Vulkan-Hpp headers, Vulkan 1.1 dynamic dispatch, CLI targets disabled); all four native library workflows pass end-to-end.
 - [x] Verify with `actionlint`, local `cargo clippy`/`cargo test`, and GitHub Actions runs on `fix/workflows`.
 - [x] Resolve 244 Kotlin compile errors on `main` by implementing the 9 missing app sources (`SpeechEndpointConfig`, `LocalSpeechAndTtsClients`, `NativeLlamaBridge`, `WebLookupClient`, `QuoteCardGenerator`, `MobiParser`, `DjvuParser`) + FileProvider resources; Debug APK and 73/73 Robolectric unit tests pass in `android-apk.yml`.
 
