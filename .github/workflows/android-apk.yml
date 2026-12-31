@@ -61,6 +61,12 @@ jobs:
     permissions:
       contents: read
 
+  build-multiplatform:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    uses: ./.github/workflows/multiplatform-rust.yml
+    permissions:
+      contents: read
+
   build-apk:
     name: Compile Android APK (All-in-One)
     needs: [build-llama, build-sherpa, build-djvulibre, build-rust]
@@ -277,22 +283,23 @@ jobs:
           retention-days: 30
 
   publish-release:
-    name: Attach APKs to GitHub Release
-    needs: build-apk
+    name: Attach APKs and Rust core archives to GitHub Release
+    needs: [build-apk, build-multiplatform]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download built APK artifacts
+      - name: Download built artifacts
         uses: actions/download-artifact@v8
         with:
           path: dist
 
-      - name: Create GitHub Release and upload APKs
+      - name: Create GitHub Release and upload APKs and core archives
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
             dist/**/*.apk
+            dist/**/*.tar.gz
             dist/**/*.sha256

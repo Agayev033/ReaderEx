@@ -23,7 +23,7 @@ To build a signed release APK (`app-release.apk`) via GitHub Actions:
    - `STORE_PASSWORD` — keystore password
    - `KEY_PASSWORD` — key password (must match `STORE_PASSWORD` for PKCS12 keystores, which `keytool` creates by default; use `-storetype JKS` for distinct passwords)
 3. Either run **Build Android APK** manually with `build_type = release`, or push a version tag (e.g., `git tag v0.1.0 && git push origin v0.1.0`).
-4. Tagged builds (`v*`) automatically create a GitHub Release and attach the compiled `.apk` and `.sha256` checksum files.
+4. Tagged builds (`v*`) automatically create a GitHub Release and attach the compiled `.apk` files, `.sha256` checksums, and `readerex-core-<platform>.tar.gz` archives for Linux, Windows, macOS, and iOS (Rust core libraries; desktop/iOS UI shells are not yet implemented).
 
 ## Local Build Prerequisites
 - **Android Build:** JDK 21 (or JDK 17+), Android SDK Platform 37, `./gradlew :app:assembleDebug`, `./gradlew :app:testDebugUnitTest`

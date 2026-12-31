@@ -45,7 +45,8 @@
 - [x] Resolve 244 Kotlin compile errors on `main` by implementing the 9 missing app sources (`SpeechEndpointConfig`, `LocalSpeechAndTtsClients`, `NativeLlamaBridge`, `WebLookupClient`, `QuoteCardGenerator`, `MobiParser`, `DjvuParser`) + FileProvider resources; Debug APK and 73/73 Robolectric unit tests pass in `android-apk.yml`.
 
 ## Remaining External Setup & Items Requiring External Toolchains
-- [x] Push to GitHub and run `android-apk.yml`, `rust-android-ndk.yml`, `llama-cpp-android.yml`, and `multiplatform-rust.yml` (macOS arm64 runner capacity failure is transient infrastructure, not code).
+- [x] Push to GitHub and run `android-apk.yml`, `rust-android-ndk.yml`, `llama-cpp-android.yml`, and `multiplatform-rust.yml` (all platforms verified; an earlier macOS arm64 runner-capacity error was transient infrastructure).
+- [x] Configure release signing secrets and publish signed `app-release.apk` + checksums on tagged releases; attach Linux/Windows/macOS/iOS Rust core archives to the same GitHub Release.
 - [ ] Place compiled `libreaderex_llama.so` / `libllama.so` + `cargo-ndk` `.so` libraries into `app/src/main/jniLibs/arm64-v8a/` (or build with NDK) for zero-server in-app inference.
 - [x] Add MOBI / AZW3 / DjVu parsers and 4-pane `ParallelReaderScreen` split-screen reader.
 - [x] Add KOReader progress sync, S3/R2 SigV4 sync, Google Drive/OneDrive PKCE OAuth2 clients, OPDS 1.2 OpenSearch/facets, and Wiktionary/Wikipedia lookups.

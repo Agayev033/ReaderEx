@@ -1,9 +1,8 @@
-name: Multiplatform Rust Core Check (Linux / Windows / macOS / iOS)
+name: Multiplatform Rust Core Check & Package (Linux / Windows / macOS / iOS)
 
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    tags: [ 'v*' ]
 
 permissions:
   contents: read
@@ -19,13 +18,16 @@ jobs:
         include:
           - label: Linux (x86_64)
             os: ubuntu-latest
-            ios_check: false
+            artifact: linux-x86_64
+            ios_build: false
           - label: Windows (x86_64)
             os: windows-latest
-            ios_check: false
-          - label: macOS + iOS check (arm64)
+            artifact: windows-x86_64
+            ios_build: false
+          - label: macOS + iOS (arm64)
             os: macos-latest
-            ios_check: true
+            artifact: macos-arm64
+            ios_build: true
 
     steps:
       - name: Check out repository
@@ -34,7 +36,7 @@ jobs:
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.ios_check && 'aarch64-apple-ios' || '' }}
+          targets: ${{ matrix.ios_build && 'aarch64-apple-ios' || '' }}
 
       - name: Run Rust workspace unit tests
         run: cargo test --workspace
@@ -42,6 +44,66 @@ jobs:
       - name: Build Rust workspace (release)
         run: cargo build --workspace --release
 
-      - name: Check iOS arm64 compilation (shared Rust core only)
-        if: matrix.ios_check == true
+      - name: Package Rust core libraries
+        shell: bash
+        env:
+          ARCHIVE: readerex-core-${{ matrix.artifact }}.tar.gz
+        run: |
+          set -euo pipefail
+          mkdir -p package
+          cp target/release/*.rlib package/ 2>/dev/null || true
+          case "${RUNNER_OS}" in
+            Linux)   cp target/release/libreader_core.so package/ ;;
+            Windows) cp target/release/reader_core_jni.dll package/ ;;
+            macOS)   cp target/release/libreader_core.dylib package/ ;;
+          esac
+          tar -czf "${ARCHIVE}" -C package .
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
+          else
+            shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256"
+          fi
+          ls -lh "${ARCHIVE}" "${ARCHIVE}.sha256"
+
+      - name: Upload Rust core archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: readerex-core-${{ matrix.artifact }}
+          path: |
+            readerex-core-${{ matrix.artifact }}.tar.gz
+            readerex-core-${{ matrix.artifact }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check iOS arm64 compilation
+        if: matrix.ios_build == true
         run: cargo check --workspace --target aarch64-apple-ios
+
+      - name: Build and package iOS arm64 Rust core libraries
+        if: matrix.ios_build == true
+        shell: bash
+        env:
+          ARCHIVE: readerex-core-ios-arm64.tar.gz
+        run: |
+          set -euo pipefail
+          cargo build --workspace --exclude reader-core-jni --release --target aarch64-apple-ios
+          mkdir -p package-ios
+          cp target/aarch64-apple-ios/release/*.rlib package-ios/
+          tar -czf "${ARCHIVE}" -C package-ios .
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
+          else
+            shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256"
+          fi
+          ls -lh "${ARCHIVE}" "${ARCHIVE}.sha256"
+
+      - name: Upload iOS Rust core archive
+        if: matrix.ios_build == true
+        uses: actions/upload-artifact@v7
+        with:
+          name: readerex-core-ios-arm64
+          path: |
+            readerex-core-ios-arm64.tar.gz
+            readerex-core-ios-arm64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
