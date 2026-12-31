@@ -25,6 +25,12 @@
 
 ---
 
+## CI / Workflow Repair (2026-12-31, branch `fix/workflows`)
+- **Fixed:** `android-apk.yml` startup failure caused by `continue-on-error` on reusable workflow call jobs (invalid per GitHub Actions syntax); optional native builds are now tolerated via `build-apk`'s `if: !cancelled()`.
+- **Fixed:** Rust CI (`ci.yml`, `rust-android-ndk.yml`) clippy/test failure from `#[no_mangle]` under `unsafe_code = "forbid"` on Rust 1.101: JNI exports now use `#[unsafe(no_mangle)]` with the `unsafe_code` exception scoped to `crates/reader-core-jni/Cargo.toml`; unused `thiserror` removed from `crates/reader-core`.
+- **Verified:** `actionlint` clean on all 7 workflows; local `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass; GitHub Actions `rust-android-ndk.yml` passed end-to-end (including `libreader_core.so` cross-compile) on `fix/workflows`; `android-apk.yml` now starts and runs `build-apk` without startup failure.
+- **Unresolved (app code, not workflow):** `android-apk.yml` `Build Debug APK` still fails on `main`/`fix/workflows` with 244 Kotlin compile errors from unresolved symbols never committed to the repository (e.g. `NativeLlamaBridge`, `TtsEngineMode`, `SpeechEndpointConfig`, `MobiParser`, `DjvuParser`, `QuoteCardGenerator`, `WebLookupEntry`, `localTtsUrl`, `localAsrModel`). Requires implementing/removing those Kotlin references before an APK can be produced.
+
 ## Remaining External Setup & Known Limitations
 1. Run GitHub Actions (`rust-android-ndk.yml`, `llama-cpp-android.yml`) and place compiled `.so` libraries into `app/src/main/jniLibs/arm64-v8a/` so embedded in-app `llama.cpp` runs without an external local server.
 2. Provide user credentials/OAuth Client IDs in Settings / `.env` when using Google Drive, OneDrive, S3/R2, KOReader, or cloud AI/TTS providers.

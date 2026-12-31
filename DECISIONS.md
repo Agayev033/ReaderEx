@@ -38,3 +38,9 @@ All Phase 0 Architecture Decision Records were **Approved** on 2026-12-21 ("do e
   1. **OpenCode Cloud Inference API:** `https://opencode.ai/inference/openai/v1/chat/completions` (and `/responses`, WebSocket, BYOK proxy paths) with `Authorization: Bearer <token>`, OpenAI-compatible SSE streaming.
   2. **OpenCode Local Headless Server (`opencode serve` / `opencode web`):** HTTP Basic Auth (`opencode` / `OPENCODE_SERVER_PASSWORD`), session-oriented REST endpoints (e.g., `POST /session/{id}/message`, OpenAPI spec).
 - **Decision:** Implement OpenCode as a dedicated adapter mode in `ai-cloud` rather than forcing session-server endpoints through an OpenAI-only client. Never expose `POST /session/{id}/shell` or arbitrary file/command execution to the reader UI.
+
+## ADR-007: Scoped `unsafe_code` Exception for JNI Symbol Exports
+- **Status:** Accepted (2026-12-31)
+- **Context:** Rust 1.101's `unsafe_code` lint rejects `#[no_mangle]` (and `#[unsafe(no_mangle)]`), breaking `ci.yml` and `rust-android-ndk.yml` on the new `reader-core-jni` crate while the workspace enforces `unsafe_code = "forbid"`.
+- **Decision:** Use edition-2024 `#[unsafe(no_mangle)]` on JNI functions and scope `unsafe_code = "allow"` to `crates/reader-core-jni/Cargo.toml` only; all other workspace crates keep `unsafe_code = "forbid"`, and the JNI crate contains no `unsafe` blocks.
+- **Consequence:** The FFI boundary is explicitly isolated for review; pure-Rust crates remain strictly forbid-safe.
