@@ -44,3 +44,9 @@ All Phase 0 Architecture Decision Records were **Approved** on 2026-12-21 ("do e
 - **Context:** Rust 1.101's `unsafe_code` lint rejects `#[no_mangle]` (and `#[unsafe(no_mangle)]`), breaking `ci.yml` and `rust-android-ndk.yml` on the new `reader-core-jni` crate while the workspace enforces `unsafe_code = "forbid"`.
 - **Decision:** Use edition-2024 `#[unsafe(no_mangle)]` on JNI functions and scope `unsafe_code = "allow"` to `crates/reader-core-jni/Cargo.toml` only; all other workspace crates keep `unsafe_code = "forbid"`, and the JNI crate contains no `unsafe` blocks.
 - **Consequence:** The FFI boundary is explicitly isolated for review; pure-Rust crates remain strictly forbid-safe.
+
+## ADR-008: Network and Parser Boundaries for Restored Kotlin App Sources
+- **Status:** Accepted (2026-12-31)
+- **Context:** Restoring the 9 missing Kotlin classes referenced by `MainActivity`, UI screens, and tests required defining network and file-parsing contracts already implied by `OpdsUrlPolicy`, `ArchiveSanitizer`, and `network_security_config.xml`.
+- **Decision:** Keep all remote traffic either public HTTPS with DNS resolved-address checks (`WebLookupClient` for Wiktionary/Wikipedia, `LocalSpeechAndTtsClients` for OpenAI/Azure) or explicit loopback HTTP (`127.0.0.1`/`localhost`) for user-configured local neural TTS/ASR servers. Apply `ArchiveSanitizer` to MOBI/DjVu derived HTML and enforce strict byte/count caps in `MobiParser`, `DjvuParser`, and `QuoteCardGenerator`; share rendered PNG quote cards only through a scoped `FileProvider` (`cache-path` limited to `quote_cards/`).
+- **Consequence:** User-initiated lookups and local inference remain functional without weakening cleartext or SSRF protections; malformed or oversized books fail cleanly instead of exhausting memory.
