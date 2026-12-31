@@ -77,6 +77,11 @@ jobs:
           export AR="llvm-ar"
           export RANLIB="llvm-ranlib"
           export STRIP="llvm-strip"
+          # Explicit canonical tuples in the environment as well as CLI flags so
+          # autoconf cannot fall back to native build/host detection on hosted runners.
+          export build_alias=x86_64-pc-linux-gnu
+          export host_alias=aarch64-linux-android
+          unset ac_cv_build ac_cv_host cross_compiling
 
           cd djvu-src
           ./autogen.sh

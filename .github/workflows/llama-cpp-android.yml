@@ -91,12 +91,16 @@ jobs:
             for TAG in "v1.4.${VK_HEADER_VERSION}" "v1.3.${VK_HEADER_VERSION}"; do
               if curl --proto '=https' --tlsv1.2 --retry 3 --fail --silent --show-error \
                 "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Hpp/${TAG}/vulkan/vulkan.hpp" \
-                -o vulkan-hpp/include/vulkan/vulkan.hpp; then
+                -o vulkan-hpp/include/vulkan/vulkan.hpp && \
+                curl --proto '=https' --tlsv1.2 --retry 3 --fail --silent --show-error \
+                "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Hpp/${TAG}/vulkan/vulkan_hpp_macros.hpp" \
+                -o vulkan-hpp/include/vulkan/vulkan_hpp_macros.hpp; then
                 echo "Using Vulkan-Hpp ${TAG}"
                 break
               fi
             done
             test -s vulkan-hpp/include/vulkan/vulkan.hpp
+            test -s vulkan-hpp/include/vulkan/vulkan_hpp_macros.hpp
             EXTRA_CXX_FLAGS="-I${PWD}/vulkan-hpp/include"
           fi
           cmake -S llama-src -B build-android \
