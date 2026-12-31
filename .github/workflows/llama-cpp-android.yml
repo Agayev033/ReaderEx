@@ -114,9 +114,12 @@ jobs:
             -DBUILD_SHARED_LIBS=ON \
             -DGGML_VULKAN="${VULKAN_FLAG}" \
             -DGGML_OPENMP=OFF \
+            -DLLAMA_BUILD_COMMON=OFF \
             -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_TOOLS=OFF \
             -DLLAMA_BUILD_EXAMPLES=OFF \
-            -DLLAMA_BUILD_SERVER=OFF
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DLLAMA_BUILD_APP=OFF
           cmake --build build-android --parallel 2
 
       - name: Compile libreaderex_llama.so JNI wrapper
