@@ -16,5 +16,13 @@ security-core = { path = "../security-core" }
 stats-core = { path = "../stats-core" }
 vocabulary-core = { path = "../vocabulary-core" }
 
-[lints]
-workspace = true
+# This crate is the sole JNI/FFI boundary. Exporting JNI symbols requires
+# `#[unsafe(no_mangle)]`, which Rust's `unsafe_code` lint also covers. Keep
+# the workspace-wide `unsafe_code = "forbid"` for all pure-Rust crates and
+# scope the exception to these reviewed, `unsafe`-block-free exports.
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = "warn"

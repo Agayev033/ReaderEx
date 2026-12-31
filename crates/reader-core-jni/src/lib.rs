@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use vocabulary_core::CardSchedule;
 
 /// Computes normalized reading progress (`0.0..=1.0`) via `reader_core::compute_progress`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeComputeProgress(
     _env: *mut c_void,
     _clazz: *mut c_void,
@@ -21,7 +21,7 @@ pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeComputeProgres
 
 /// Computes the maximum allowed spine index for spoiler-safe RAG retrieval.
 /// `mode_code`: `0` = CurrentPosition, `1` = CurrentChapter, `2` = EntireBook.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeMaxAllowedSpineIndex(
     _env: *mut c_void,
     _clazz: *mut c_void,
@@ -39,7 +39,7 @@ pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeMaxAllowedSpin
 
 /// Estimates remaining reading minutes via `stats_core::estimate_remaining_minutes`.
 /// Returns `-1` when finished or when word count is zero.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeEstimateRemainingMinutes(
     _env: *mut c_void,
     _clazz: *mut c_void,
@@ -60,7 +60,7 @@ pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeEstimateRemain
 }
 
 /// Computes the next SM-2 interval in days via `vocabulary_core::compute_next_sm2`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeComputeNextSm2IntervalDays(
     _env: *mut c_void,
     _clazz: *mut c_void,
@@ -85,7 +85,7 @@ pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeComputeNextSm2
 
 /// Estimates total runtime RAM in MB for a GGUF model via `model_manager::estimate_memory`.
 /// Returns a negative value (`-estimated_total_mb`) if the model does not fit comfortably.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeEstimateModelMemoryMb(
     _env: *mut c_void,
     _clazz: *mut c_void,
@@ -104,7 +104,7 @@ pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeEstimateModelM
 
 /// Checks cloud transmission consent policy via `security_core::enforce_consent`.
 /// Returns `1` when permitted, `0` when explicit user consent is required.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeEnforceConsent(
     _env: *mut c_void,
     _clazz: *mut c_void,

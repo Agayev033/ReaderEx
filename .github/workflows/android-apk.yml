@@ -35,31 +35,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Reusable workflow call jobs cannot use `continue-on-error`; optional native
+  # library builds are tolerated by the `!cancelled()` condition on `build-apk`.
   build-llama:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.include_native_libs) || startsWith(github.ref, 'refs/tags/v') }}
     uses: ./.github/workflows/llama-cpp-android.yml
-    continue-on-error: true
     permissions:
       contents: read
 
   build-sherpa:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.include_native_libs) || startsWith(github.ref, 'refs/tags/v') }}
     uses: ./.github/workflows/sherpa-onnx-android.yml
-    continue-on-error: true
     permissions:
       contents: read
 
   build-djvulibre:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.include_native_libs) || startsWith(github.ref, 'refs/tags/v') }}
     uses: ./.github/workflows/djvulibre-android.yml
-    continue-on-error: true
     permissions:
       contents: read
 
   build-rust:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.include_native_libs) || startsWith(github.ref, 'refs/tags/v') }}
     uses: ./.github/workflows/rust-android-ndk.yml
-    continue-on-error: true
     permissions:
       contents: read
 
