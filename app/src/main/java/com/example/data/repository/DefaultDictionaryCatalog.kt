@@ -38,6 +38,7 @@ data class DefaultDictionary(
   val sourceRepo: String,
   val downloadUrl: String,
   val format: DictionaryFormat,
+  val reverseSides: Boolean = false,
   val essential: Boolean = false,
 )
 
@@ -68,16 +69,16 @@ object DefaultDictionaryCatalog {
     ),
     DefaultDictionary(
       id = "tr_idioms_dict",
-      title = "Turkish Idioms Dictionary",
-      subtitle = "TR idioms, explanations & example usage sentences",
+      title = "Ottoman Turkish → English Wiktionary",
+      subtitle = "Historical TR / Ottoman literary definitions & glosses",
       languageCode = "tr",
-      sourceLang = "tr",
-      targetLang = "tr",
-      entryCountEstimate = "2,000+ idioms",
+      sourceLang = "ota",
+      targetLang = "en",
+      entryCountEstimate = "Wiktionary",
       formatLabel = "TSV",
-      sourceRepo = "coltekin/turkish-idioms",
-      downloadUrl = "https://raw.githubusercontent.com/coltekin/turkish-idioms/main/idioms.tsv",
-      format = DictionaryFormat.GENERIC_TSV,
+      sourceRepo = "Vuizur/Wiktionary-Dictionaries",
+      downloadUrl = "$VUIZUR_BASE/Ottoman%20Turkish-English%20Wiktionary%20dictionary.tsv",
+      format = DictionaryFormat.WIKTIONARY_TSV,
       essential = true,
     ),
     DefaultDictionary(
@@ -415,18 +416,63 @@ object DefaultDictionaryCatalog {
     ),
     DefaultDictionary(
       id = "nl_en_wiktionary",
-      title = "Dutch → English Wiktionary",
-      subtitle = "Offline NL–EN definitions & glosses",
+      title = "Dutch → English Core Dictionary",
+      subtitle = "Offline NL–EN high-frequency starter dictionary",
       languageCode = "nl",
       sourceLang = "nl",
       targetLang = "en",
-      entryCountEstimate = "Wiktionary",
-      formatLabel = "TSV",
-      sourceRepo = "Vuizur/Wiktionary-Dictionaries",
-      downloadUrl = "$VUIZUR_BASE/Dutch-English%20Wiktionary%20dictionary.tsv",
-      format = DictionaryFormat.WIKTIONARY_TSV,
+      entryCountEstimate = "~1,000 words",
+      formatLabel = "JSON",
+      sourceRepo = "SMenigat/thousand-most-common-words",
+      downloadUrl = "$SMENIGAT_BASE/nl.json",
+      format = DictionaryFormat.JSON_ARRAY,
     ),
-  )
+  ) + buildReverseCompactDictionaries()
+
+  private fun buildReverseCompactDictionaries(): List<DefaultDictionary> {
+    val pairs = listOf(
+      Triple("tr", "Turkish", true),
+      Triple("az", "Azerbaijani", true),
+      Triple("ru", "Russian", true),
+      Triple("es", "Spanish", false),
+      Triple("zh", "Chinese", false),
+      Triple("hi", "Hindi", false),
+      Triple("ar", "Arabic", false),
+      Triple("fr", "French", false),
+      Triple("pt", "Portuguese", false),
+      Triple("bn", "Bengali", false),
+      Triple("de", "German", false),
+      Triple("ja", "Japanese", false),
+      Triple("ko", "Korean", false),
+      Triple("it", "Italian", false),
+      Triple("id", "Indonesian", false),
+      Triple("uk", "Ukrainian", false),
+      Triple("pl", "Polish", false),
+      Triple("fa", "Persian", false),
+      Triple("vi", "Vietnamese", false),
+      Triple("ur", "Urdu", false),
+      Triple("uz", "Uzbek", false),
+      Triple("kk", "Kazakh", false),
+      Triple("nl", "Dutch", false),
+    )
+    return pairs.map { (code, name, isEssential) ->
+      DefaultDictionary(
+        id = "en_${code}_compact",
+        title = "English → $name Dictionary (Compact)",
+        subtitle = "Fast offline EN→${code.uppercase()} lookup list",
+        languageCode = code,
+        sourceLang = "en",
+        targetLang = code,
+        entryCountEstimate = "~1,000 words",
+        formatLabel = "JSON",
+        sourceRepo = "SMenigat/thousand-most-common-words",
+        downloadUrl = "$SMENIGAT_BASE/$code.json",
+        format = DictionaryFormat.JSON_ARRAY,
+        reverseSides = true,
+        essential = isEssential,
+      )
+    }
+  }
 
   fun forLanguage(code: String): List<DefaultDictionary> {
     val norm = code.trim().lowercase()
@@ -465,6 +511,7 @@ object DictionaryDeckParser {
     sourceLang: String,
     sourceName: String,
     maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    reverseSides: Boolean = false,
   ): Result<List<DictionaryEntryEntity>> = withContext(Dispatchers.IO) {
     runCatching {
       require(bytes.isNotEmpty()) { "Dictionary file is empty." }
@@ -483,7 +530,7 @@ object DictionaryDeckParser {
           parseJsonObject(String(bytes, Charsets.UTF_8), sourceLang, sourceName, maxEntries)
         }
         DictionaryFormat.JSON_ARRAY -> {
-          parseJsonArray(String(bytes, Charsets.UTF_8), sourceLang, sourceName, maxEntries)
+          parseJsonArray(String(bytes, Charsets.UTF_8), sourceLang, sourceName, maxEntries, reverseSides)
         }
         DictionaryFormat.WIKTIONARY_TSV, DictionaryFormat.GENERIC_TSV, DictionaryFormat.AUTO -> {
           parseTsv(String(bytes, Charsets.UTF_8), sourceLang, sourceName, maxEntries)
@@ -574,22 +621,25 @@ object DictionaryDeckParser {
     sourceLang: String,
     sourceName: String,
     maxEntries: Int,
+    reverseSides: Boolean = false,
   ): List<DictionaryEntryEntity> {
     val arr = JSONArray(text.trim())
     val out = ArrayList<DictionaryEntryEntity>(minOf(arr.length(), maxEntries))
     for (i in 0 until arr.length()) {
       if (out.size >= maxEntries) break
       val obj = arr.optJSONObject(i) ?: continue
-      val hw = stripMarkup(
+      val rawWord = stripMarkup(
         obj.optString("word")
           .ifBlank { obj.optString("headword") }
           .ifBlank { obj.optString("targetWord") }
       ).take(140)
-      val def = stripMarkup(
+      val rawDef = stripMarkup(
         obj.optString("definition")
           .ifBlank { obj.optString("meaning") }
           .ifBlank { obj.optString("englishWord") }
       ).take(600)
+      val hw = if (reverseSides) rawDef.take(140) else rawWord
+      val def = if (reverseSides) rawWord.take(600) else rawDef
       val phonetic = stripMarkup(obj.optString("phonetic")).take(120)
       val lang = obj.optString("lang").trim().ifBlank { sourceLang }
       if (hw.isNotEmpty() && def.isNotEmpty()) {
@@ -642,6 +692,7 @@ object DefaultDictionaryDownloader {
       format = dictionary.format,
       sourceLang = dictionary.sourceLang,
       sourceName = dictionary.title,
+      reverseSides = dictionary.reverseSides,
     )
   }
 
@@ -651,6 +702,7 @@ object DefaultDictionaryDownloader {
     format: DictionaryFormat = DictionaryFormat.AUTO,
     sourceLang: String = "en",
     sourceName: String = "Online Dictionary",
+    reverseSides: Boolean = false,
   ): Result<Pair<List<DictionaryEntryEntity>, Long>> = withContext(Dispatchers.IO) {
     runCatching {
       val validated = OpdsUrlPolicy.validatePublicHttpsUrl(url).getOrThrow()
@@ -684,6 +736,7 @@ object DefaultDictionaryDownloader {
         format = format,
         sourceLang = sourceLang,
         sourceName = sourceName,
+        reverseSides = reverseSides,
       ).getOrThrow()
       parsed to bytes.size.toLong()
     }

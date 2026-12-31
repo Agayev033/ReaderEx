@@ -238,6 +238,7 @@ fun NotebookEditorSheet(
   onDeleteNotebook: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
+  val appStrings = com.example.ui.state.LocalAppStrings.current
   val stableId = remember(initialNotebook?.id) { initialNotebook?.id ?: UUID.randomUUID().toString() }
   val createdAt = remember(initialNotebook?.id) { initialNotebook?.createdAtMs ?: System.currentTimeMillis() }
   var title by remember(stableId) {
@@ -287,12 +288,12 @@ fun NotebookEditorSheet(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text("Rich Notebook & Ink", style = MaterialTheme.typography.titleLarge)
+          Text(appStrings.notebooksTab, style = MaterialTheme.typography.titleLarge)
           Text(saveStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
         if (initialNotebook != null) {
           IconButton(onClick = { onDeleteNotebook(stableId); onDismiss() }, modifier = Modifier.testTag("notebook_delete_button")) {
-            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete notebook")
+            Icon(Icons.Outlined.DeleteOutline, contentDescription = appStrings.libraryRemoveBtn)
           }
         }
       }
@@ -368,7 +369,7 @@ fun NotebookEditorSheet(
               enabled = strokes.isNotEmpty(),
               modifier = Modifier.testTag("notebook_ink_clear"),
             ) {
-              Text("Clear")
+              Text(appStrings.dictClear)
             }
           }
         }

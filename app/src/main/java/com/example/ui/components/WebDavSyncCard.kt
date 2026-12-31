@@ -159,10 +159,10 @@ fun WebDavSyncCard(
             showConfigDialog = false
           },
           modifier = Modifier.testTag("webdav_save_config_button"),
-        ) { Text("Save") }
+        ) { Text(appStrings.vocabSave) }
       },
       dismissButton = {
-        TextButton(onClick = { showConfigDialog = false }) { Text("Cancel") }
+        TextButton(onClick = { showConfigDialog = false }) { Text(appStrings.libraryCancel) }
       },
     )
   }
@@ -196,7 +196,7 @@ fun WebDavSyncCard(
         ) { Text("Encrypt & Upload") }
       },
       dismissButton = {
-        TextButton(onClick = { showUploadDialog = false }) { Text("Cancel") }
+        TextButton(onClick = { showUploadDialog = false }) { Text(appStrings.libraryCancel) }
       },
     )
   }
@@ -230,7 +230,7 @@ fun WebDavSyncCard(
         ) { Text("Pull & Preview") }
       },
       dismissButton = {
-        TextButton(onClick = { showRestoreDialog = false }) { Text("Cancel") }
+        TextButton(onClick = { showRestoreDialog = false }) { Text(appStrings.libraryCancel) }
       },
     )
   }

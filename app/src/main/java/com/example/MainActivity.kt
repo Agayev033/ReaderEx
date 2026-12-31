@@ -59,6 +59,7 @@ import com.example.ui.components.ConsentDialog
 import com.example.ui.components.OpdsCatalogSheet
 import com.example.ui.screens.AiStudioScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.ParallelReaderScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatsScreen
@@ -108,7 +109,12 @@ class MainActivity : ComponentActivity() {
 
   private fun handleIncomingFileIntent(intent: Intent?) {
     if (intent?.action == Intent.ACTION_VIEW) {
-      intent.data?.let { uri -> viewModel.importBookFromUri(uri) }
+      val uri = intent.data ?: return
+      if (uri.scheme == "com.aistudio.openreader.vqmkzr") {
+        viewModel.coordinator.completeOAuthCallback(uri)
+      } else {
+        viewModel.importBookFromUri(uri)
+      }
     }
   }
 }
@@ -181,6 +187,21 @@ private fun OpenReaderApp(
   val webLookupError by viewModel.coordinator.webLookupError.collectAsStateWithLifecycle()
   val downloadingAnkiDeckId by viewModel.coordinator.downloadingAnkiDeckId.collectAsStateWithLifecycle()
   val downloadingDictionaryId by viewModel.coordinator.downloadingDictionaryId.collectAsStateWithLifecycle()
+  val parallelReaderOpen by viewModel.coordinator.parallelReaderOpen.collectAsStateWithLifecycle()
+  val parallelInitialBookId by viewModel.coordinator.parallelInitialBookId.collectAsStateWithLifecycle()
+  val koReaderConfig by viewModel.coordinator.koReaderConfig.collectAsStateWithLifecycle()
+  val s3Config by viewModel.coordinator.s3Config.collectAsStateWithLifecycle()
+  val oAuthConfig by viewModel.coordinator.oAuthConfig.collectAsStateWithLifecycle()
+  val cloudSyncBusy by viewModel.coordinator.syncBusy.collectAsStateWithLifecycle()
+  val oauthLaunchUri by viewModel.coordinator.oauthLaunchUri.collectAsStateWithLifecycle()
+  val speechConfig by viewModel.coordinator.speechConfig.collectAsStateWithLifecycle()
+  val hasAzureTtsKey by viewModel.coordinator.hasAzureTtsKey.collectAsStateWithLifecycle()
+  val installedVoicePacks by viewModel.coordinator.installedVoicePacks.collectAsStateWithLifecycle()
+  val voiceDownloadProgress by viewModel.coordinator.voiceDownloadProgress.collectAsStateWithLifecycle()
+  val isRecordingAsr by viewModel.coordinator.isRecordingAsr.collectAsStateWithLifecycle()
+  val lastTranscript by viewModel.coordinator.lastTranscript.collectAsStateWithLifecycle()
+  val offlineVoices = remember(ttsState.isReady) { viewModel.ttsManager.listOfflineVoices() }
+  var selectedOfflineVoice by remember { mutableStateOf("") }
 
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
@@ -310,17 +331,32 @@ private fun OpenReaderApp(
         )
       },
       confirmButton = {
-        androidx.compose.material3.Button(
-          enabled = pass.length >= 6,
-          onClick = {
-            viewModel.prepareBackupRestorePreview(envelope, pass)
-            pendingRestoreEnvelope = null
-          },
-          modifier = Modifier.testTag("confirm_restore_button"),
-        ) { Text("Preview Restore") }
+        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+          androidx.compose.material3.OutlinedButton(
+            enabled = pass.length >= 6,
+            onClick = {
+              scope.launch {
+                val msg = viewModel.verifyEncryptedBackup(envelope, pass).fold(
+                  onSuccess = { it },
+                  onFailure = { "Verification failed: ${it.message}" },
+                )
+                snackbarHostState.showSnackbar(msg)
+              }
+            },
+            modifier = Modifier.testTag("verify_backup_only_button"),
+          ) { Text("Verify") }
+          androidx.compose.material3.Button(
+            enabled = pass.length >= 6,
+            onClick = {
+              viewModel.prepareBackupRestorePreview(envelope, pass)
+              pendingRestoreEnvelope = null
+            },
+            modifier = Modifier.testTag("confirm_restore_button"),
+          ) { Text("Preview Restore") }
+        }
       },
       dismissButton = {
-        androidx.compose.material3.TextButton(onClick = { pendingRestoreEnvelope = null }) { Text("Cancel") }
+        androidx.compose.material3.TextButton(onClick = { pendingRestoreEnvelope = null }) { Text(LocalAppStrings.current.libraryCancel) }
       },
     )
   }
@@ -360,12 +396,27 @@ private fun OpenReaderApp(
   }
 
   if (showOpdsSheet) {
+    val libraryTitles = remember(books) { books.map { it.title.trim().lowercase() }.toSet() }
     OpdsCatalogSheet(
       state = opdsState,
+      libraryBookTitles = libraryTitles,
       onDismiss = { showOpdsSheet = false },
       onLoadFeed = { url, recordHistory -> viewModel.loadOpdsFeed(url, recordHistory = recordHistory) },
+      onGoBack = { viewModel.goBackOpds() },
+      onUpdateAuthSettings = { allowLoopback, user, pass -> viewModel.updateOpdsAuth(allowLoopback, user, pass) },
       onDownloadEntry = { entry, link -> viewModel.downloadOpdsEntry(entry, link) },
     )
+  }
+
+  LaunchedEffect(oauthLaunchUri) {
+    oauthLaunchUri?.let { uri ->
+      runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+      }.onFailure {
+        snackbarHostState.showSnackbar("Could not open browser for sign-in.")
+      }
+      viewModel.coordinator.consumeOAuthLaunchUri()
+    }
   }
 
   LaunchedEffect(bannerMessage) {
@@ -381,6 +432,17 @@ private fun OpenReaderApp(
       onAllow = { viewModel.approveConsent() },
       onCancel = { viewModel.dismissConsent() },
     )
+  }
+
+  if (parallelReaderOpen) {
+    ParallelReaderScreen(
+      books = books,
+      appearance = appearance,
+      initialBookId = parallelInitialBookId ?: activeBookId,
+      loadChapters = { id -> viewModel.getChaptersForParallel(id) },
+      onBack = { viewModel.coordinator.closeParallelReader() },
+    )
+    return
   }
 
   val activeBook = books.firstOrNull { it.id == activeBookId }
@@ -422,6 +484,18 @@ private fun OpenReaderApp(
       onSetTtsRate = { viewModel.ttsManager.setRate(it) },
       onSetSleepTimer = { viewModel.ttsManager.setSleepTimer(it) },
       onRecordReadingSeconds = { secs -> viewModel.recordReadingSeconds(activeBook.id, secs) },
+      notebooks = notebooks,
+      onSaveNotebook = { nb -> viewModel.coordinator.saveNotebook(nb) },
+      onDeleteNotebook = { id -> viewModel.coordinator.deleteNotebook(id) },
+      onOpenParallelReader = { viewModel.coordinator.openParallelReader(activeBook.id) },
+      webLookupEntries = webLookupEntries,
+      webLookupBusy = webLookupBusy,
+      webLookupError = webLookupError,
+      onLookupWiktionary = { q -> viewModel.coordinator.lookupWiktionary(q, AppLanguageCatalog.resolveEffectiveCode(appLanguageCode)) },
+      onLookupWikipedia = { q -> viewModel.coordinator.lookupWikipedia(q, AppLanguageCatalog.resolveEffectiveCode(appLanguageCode)) },
+      onClearWebLookup = { viewModel.coordinator.clearWebLookup() },
+      ttsEngineMode = speechConfig.ttsEngine,
+      onSelectTtsEngine = { mode -> viewModel.coordinator.saveSpeechConfig(speechConfig.copy(ttsEngine = mode), null) },
     )
     return
   }
@@ -598,6 +672,7 @@ private fun OpenReaderApp(
               onDictionaryQueryChange = { viewModel.updateDictionaryQuery(it) },
               onLookupWiktionary = { q -> viewModel.coordinator.lookupWiktionary(q, AppLanguageCatalog.resolveEffectiveCode(appLanguageCode)) },
               onLookupWikipedia = { q -> viewModel.coordinator.lookupWikipedia(q, AppLanguageCatalog.resolveEffectiveCode(appLanguageCode)) },
+              onClearWebLookup = { viewModel.coordinator.clearWebLookup() },
               onImportDictionaryClick = {
                 importDictionaryLauncher.launch(arrayOf("application/zip", "text/tab-separated-values", "text/plain", "application/json", "*/*"))
               },
@@ -642,6 +717,18 @@ private fun OpenReaderApp(
               availableStorageBytes = availableStorageBytes,
               webDavConfig = webDavConfig,
               webDavBusy = webDavBusy,
+              koReaderConfig = koReaderConfig,
+              s3Config = s3Config,
+              oAuthConfig = oAuthConfig,
+              cloudSyncBusy = cloudSyncBusy,
+              speechConfig = speechConfig,
+              hasAzureTtsKey = hasAzureTtsKey,
+              offlineVoices = offlineVoices,
+              selectedOfflineVoice = selectedOfflineVoice,
+              installedVoicePacks = installedVoicePacks,
+              voiceDownloadProgress = voiceDownloadProgress,
+              isRecordingAsr = isRecordingAsr,
+              lastTranscript = lastTranscript,
               onToggleDarkTheme = { viewModel.toggleAppDarkTheme(isDarkTheme) },
               onSelectAppLanguage = { viewModel.setAppLanguage(it) },
               onUpdateAppearance = { viewModel.updateAppearance(it) },
@@ -680,6 +767,24 @@ private fun OpenReaderApp(
               onTestWebDavConnection = { viewModel.testWebDavConnection() },
               onUploadBackupToWebDav = { pass -> viewModel.uploadBackupToWebDav(pass) },
               onPullBackupFromWebDav = { pass -> viewModel.pullBackupFromWebDav(pass) },
+              onSaveKoReader = { url, user, pass -> viewModel.coordinator.saveKoReaderConfig(url, user, pass) },
+              onTestKoReader = { registerIfMissing -> viewModel.coordinator.testKoReader(registerIfMissing) },
+              onSaveS3 = { ep, bucket, region, key, ak, sk -> viewModel.coordinator.saveS3Config(ep, bucket, region, key, ak, sk) },
+              onUploadS3 = { pass -> viewModel.coordinator.uploadBackupToS3(pass) },
+              onPullS3 = { pass -> viewModel.coordinator.pullBackupFromS3(pass) },
+              onSaveOAuthClientIds = { driveId, oneDriveId -> viewModel.coordinator.saveOAuthClientIds(driveId, oneDriveId) },
+              onConnectOAuth = { provider -> viewModel.coordinator.beginOAuth(provider) },
+              onUploadOAuth = { provider, pass -> viewModel.coordinator.uploadBackupToOAuth(provider, pass) },
+              onPullOAuth = { provider, pass -> viewModel.coordinator.pullBackupFromOAuth(provider, pass) },
+              onSaveSpeechConfig = { cfg, azureKey -> viewModel.coordinator.saveSpeechConfig(cfg, azureKey) },
+              onSelectOfflineVoice = { voiceName ->
+                if (viewModel.ttsManager.selectOfflineVoice(voiceName)) {
+                  selectedOfflineVoice = voiceName
+                }
+              },
+              onDownloadVoicePack = { model -> viewModel.coordinator.downloadVoicePack(model) },
+              onDeleteVoicePack = { pack -> viewModel.coordinator.deleteVoicePack(pack) },
+              onToggleAsrRecording = { viewModel.coordinator.toggleAsrRecording() },
               onInspectGgufClick = {
                 inspectGgufLauncher.launch(arrayOf("*/*"))
               },
@@ -691,6 +796,7 @@ private fun OpenReaderApp(
               },
               onCancelModelInstall = { viewModel.cancelModelInstall() },
               onSelectActiveModel = { viewModel.selectActiveModel(it) },
+              onActivateGgufForAi = { model -> viewModel.activateGgufForAi(model) },
               onDeleteInstalledModel = { viewModel.deleteInstalledModel(it) },
               onClearPrivacyLogs = { viewModel.clearPrivacyLogs() },
             )

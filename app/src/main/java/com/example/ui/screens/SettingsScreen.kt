@@ -840,7 +840,7 @@ fun SettingsScreen(
           modifier = Modifier.testTag("confirm_backup_button"),
         ) { Text("Save File") }
       },
-      dismissButton = { TextButton(onClick = { showBackupDialog = false }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { showBackupDialog = false }) { Text(appStrings.libraryCancel) } },
     )
   }
 

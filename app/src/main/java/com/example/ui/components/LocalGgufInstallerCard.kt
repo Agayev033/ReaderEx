@@ -130,7 +130,7 @@ fun LocalGgufInstallerCard(
                 modifier = Modifier.weight(1f),
               )
               TextButton(onClick = onCancelInstall, modifier = Modifier.testTag("cancel_gguf_install_button")) {
-                Text("Cancel")
+                Text(appStrings.libraryCancel)
               }
             }
             if (progress.totalBytes > 0L) {
@@ -278,11 +278,11 @@ fun LocalGgufInstallerCard(
           },
           modifier = Modifier.testTag("confirm_gguf_download_button"),
         ) {
-          Text("Download")
+          Text(appStrings.settingsGgufDownload)
         }
       },
       dismissButton = {
-        TextButton(onClick = { showUrlDialog = false }) { Text("Cancel") }
+        TextButton(onClick = { showUrlDialog = false }) { Text(appStrings.libraryCancel) }
       },
     )
   }
@@ -301,10 +301,10 @@ fun LocalGgufInstallerCard(
             pendingDelete = null
           },
           modifier = Modifier.testTag("confirm_delete_gguf_button"),
-        ) { Text("Delete") }
+        ) { Text(appStrings.libraryRemoveBtn) }
       },
       dismissButton = {
-        TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+        TextButton(onClick = { pendingDelete = null }) { Text(appStrings.libraryCancel) }
       },
     )
   }

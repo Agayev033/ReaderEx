@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.data.db.BookEntity
+import com.example.ui.state.LocalAppStrings
 
 private val coverAccentSwatches = listOf(
   "#1E4D45" to "Forest Teal",
@@ -55,6 +56,7 @@ fun BookMetadataDialog(
   onDismiss: () -> Unit,
   onSave: (title: String, author: String, shelf: String, tags: String, isFinished: Boolean, accentHex: String) -> Unit,
 ) {
+  val appStrings = LocalAppStrings.current
   var title by remember(book.id) { mutableStateOf(book.title) }
   var author by remember(book.id) { mutableStateOf(book.author) }
   var shelf by remember(book.id) { mutableStateOf(book.shelf) }
@@ -150,7 +152,7 @@ fun BookMetadataDialog(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Text("Mark as finished", style = MaterialTheme.typography.bodyMedium)
+          Text(appStrings.libraryFilterFinished, style = MaterialTheme.typography.bodyMedium)
           Switch(
             checked = isFinished,
             onCheckedChange = { isFinished = it },
@@ -164,11 +166,11 @@ fun BookMetadataDialog(
         onClick = { onSave(title, author, shelf, tags, isFinished, accentHex) },
         modifier = Modifier.testTag("save_book_metadata_button"),
       ) {
-        Text("Save")
+        Text(appStrings.vocabSave)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Cancel") }
+      TextButton(onClick = onDismiss) { Text(appStrings.libraryCancel) }
     },
   )
 }

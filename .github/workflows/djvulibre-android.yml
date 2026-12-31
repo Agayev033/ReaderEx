@@ -1,0 +1,130 @@
+name: Build djvulibre for Android (arm64-v8a)
+
+on:
+  workflow_dispatch:
+    inputs:
+      djvulibre_ref:
+        description: 'djvulibre release tag or branch'
+        required: true
+        default: 'master'
+        type: string
+  workflow_call:
+    inputs:
+      djvulibre_ref:
+        required: false
+        default: 'master'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: djvulibre-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-djvulibre-android:
+    name: Compile libdjvulibre.so (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out ReaderEX
+        uses: actions/checkout@v6
+
+      - name: Install autotools & build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends autoconf automake libtool pkg-config make git cmake ninja-build
+
+      - name: Locate / install Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -d "${SDK_ROOT}/ndk" ] && [ -n "$(ls -A "${SDK_ROOT}/ndk" 2>/dev/null || true)" ]; then
+            NDK_DIR="$(find "${SDK_ROOT}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          else
+            SDKMANAGER="$(command -v sdkmanager || find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1)"
+            set +o pipefail
+            yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+            set -o pipefail
+            "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;27.2.12479018"
+            NDK_DIR="${SDK_ROOT}/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "Using NDK: ${NDK_DIR}"
+
+      - name: Clone DjVuLibre source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${{ inputs.djvulibre_ref || 'master' }}" https://git.code.sf.net/p/djvu/djvulibre-git djvu-src
+
+      - name: Configure and compile libdjvulibre.so (arm64-v8a)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64"
+          API=24
+          export PATH="${TOOLCHAIN}/bin:${PATH}"
+          export CC="aarch64-linux-android${API}-clang"
+          export CXX="aarch64-linux-android${API}-clang++"
+          export AR="llvm-ar"
+          export RANLIB="llvm-ranlib"
+          export STRIP="llvm-strip"
+
+          cd djvu-src
+          ./autogen.sh
+          ./configure \
+            --host=aarch64-linux-android \
+            --prefix="${PWD}/../djvu-install" \
+            --enable-shared \
+            --disable-static \
+            --disable-desktopfiles \
+            --disable-xmltools \
+            --without-qt \
+            --without-jpeg \
+            --without-tiff
+          make -C libdjvu -j2
+          make -C libdjvu install
+
+      - name: Compile libreaderex_djvu.so JNI wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          DJVU_LIB_DIR="$(dirname "$(find djvu-install/lib -name 'libdjvulibre*.so*' | head -n 1)")"
+          cmake -S app/src/main/cpp/djvu -B build-djvu-jni \
+            -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDJVU_INCLUDE_DIR="${PWD}/djvu-install/include" \
+            -DDJVU_LIB_DIR="${PWD}/${DJVU_LIB_DIR}"
+          cmake --build build-djvu-jni --parallel 2
+
+      - name: Collect libdjvulibre.so & libreaderex_djvu.so checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/djvulibre-arm64-v8a
+          find djvu-install/lib -name '*.so*' -exec cp -vL {} dist/djvulibre-arm64-v8a/ \;
+          find build-djvu-jni -name '*.so' -exec cp -v {} dist/djvulibre-arm64-v8a/ \;
+          test -f dist/djvulibre-arm64-v8a/libreaderex_djvu.so
+          sha256sum dist/djvulibre-arm64-v8a/*.so* > dist/djvulibre-arm64-v8a/SHA256SUMS.txt
+          {
+            echo "### libdjvulibre + ReaderEX DjVu JNI (arm64-v8a) Ready"
+            echo "Copy the \`.so\` files into \`app/src/main/jniLibs/arm64-v8a/\` for raster DjVu rendering."
+          } >> "${GITHUB_STEP_SUMMARY}"
+          ls -lh dist/djvulibre-arm64-v8a/
+
+      - name: Upload libdjvulibre artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: readerex-djvulibre-arm64-v8a
+          path: dist/djvulibre-arm64-v8a
+          if-no-files-found: error
+          retention-days: 30

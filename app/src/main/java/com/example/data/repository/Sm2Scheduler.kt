@@ -26,19 +26,13 @@ object Sm2Scheduler {
     nowMs: Long = System.currentTimeMillis(),
   ): Sm2Update {
     val q = quality.coerceIn(0, 5)
-    val newReps: Int
-    val newInterval: Int
-    if (q < 3) {
-      newReps = 0
-      newInterval = 1
-    } else {
-      newReps = currentRepetitions + 1
-      newInterval = when (newReps) {
-        1 -> 1
-        2 -> 6
-        else -> (currentIntervalDays * currentEaseFactor).roundToInt().coerceAtLeast(1)
-      }
-    }
+    val newReps = if (q < 3) 0 else currentRepetitions + 1
+    val newInterval = com.example.data.rust.RustCoreBridge.computeNextSm2IntervalDays(
+      repetitions = currentRepetitions,
+      intervalDays = currentIntervalDays,
+      easeFactor = currentEaseFactor,
+      quality = q,
+    )
     val efDelta = 0.1f - (5 - q) * (0.08f + (5 - q) * 0.02f)
     val newEf = (currentEaseFactor + efDelta).coerceAtLeast(MIN_EASE_FACTOR)
     return Sm2Update(

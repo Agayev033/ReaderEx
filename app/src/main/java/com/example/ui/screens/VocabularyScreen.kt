@@ -97,6 +97,7 @@ fun VocabularyScreen(
   onDictionaryQueryChange: (String) -> Unit,
   onLookupWiktionary: (String) -> Unit = {},
   onLookupWikipedia: (String) -> Unit = {},
+  onClearWebLookup: () -> Unit = {},
   onImportDictionaryClick: () -> Unit,
   onClearDictionary: () -> Unit,
   onSaveNotebook: (NotebookEntity) -> Unit = {},
@@ -424,6 +425,18 @@ fun VocabularyScreen(
           if (webLookupError != null) {
             item {
               Text(webLookupError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+          }
+          if (webLookupEntries.isNotEmpty() || webLookupError != null) {
+            item {
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(
+                  onClick = onClearWebLookup,
+                  modifier = Modifier.testTag("vocab_clear_web_lookup_button"),
+                ) {
+                  Text(appStrings.dictClear)
+                }
+              }
             }
           }
           if (webLookupEntries.isNotEmpty()) {

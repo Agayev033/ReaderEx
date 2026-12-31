@@ -33,6 +33,7 @@ import com.example.data.sync.CloudOAuthConfig
 import com.example.data.sync.KoReaderConfig
 import com.example.data.sync.OAuthCloudProvider
 import com.example.data.sync.S3SyncConfig
+import com.example.ui.state.LocalAppStrings
 
 private enum class SyncTab(val label: String) {
   KOREADER("KOReader"),
@@ -56,6 +57,7 @@ fun MultiCloudSyncCard(
   onUploadOAuth: (OAuthCloudProvider, passphrase: String) -> Unit,
   onPullOAuth: (OAuthCloudProvider, passphrase: String) -> Unit,
 ) {
+  val appStrings = LocalAppStrings.current
   var activeTab by remember { mutableStateOf(SyncTab.KOREADER) }
   var pendingPassAction by remember { mutableStateOf<Pair<String, (String) -> Unit>?>(null) }
 
@@ -84,7 +86,7 @@ fun MultiCloudSyncCard(
           modifier = Modifier.testTag("multicloud_passphrase_confirm"),
         ) { Text("Proceed") }
       },
-      dismissButton = { TextButton(onClick = { pendingPassAction = null }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { pendingPassAction = null }) { Text(appStrings.libraryCancel) } },
     )
   }
 
@@ -101,7 +103,7 @@ fun MultiCloudSyncCard(
       ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Icon(Icons.Outlined.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-          Text("KOReader, S3 & Cloud Sync", style = MaterialTheme.typography.titleMedium)
+          Text(appStrings.settingsCloudSyncTitle, style = MaterialTheme.typography.titleMedium)
         }
         StatusPill(text = "Opt-In", isLocal = false)
       }
@@ -149,7 +151,7 @@ fun MultiCloudSyncCard(
             OutlinedButton(
               onClick = { onSaveKoReader(url, user, pass.takeIf { it.isNotEmpty() }); pass = "" },
               modifier = Modifier.weight(1f).testTag("koreader_save_button"),
-            ) { Text("Save") }
+            ) { Text(appStrings.vocabSave) }
             Button(
               onClick = { onTestKoReader(true) },
               enabled = !syncBusy && user.isNotBlank(),
@@ -216,7 +218,7 @@ fun MultiCloudSyncCard(
             OutlinedButton(
               onClick = { onSaveS3(endpoint, bucket, region, objKey, accessKey, secretKey.takeIf { it.isNotEmpty() }); secretKey = "" },
               modifier = Modifier.weight(1f).testTag("s3_save_button"),
-            ) { Text("Save") }
+            ) { Text(appStrings.vocabSave) }
             Button(
               onClick = { pendingPassAction = "Encrypt & Upload to S3" to onUploadS3 },
               enabled = !syncBusy && endpoint.isNotBlank() && bucket.isNotBlank(),
@@ -255,7 +257,7 @@ fun MultiCloudSyncCard(
           OutlinedButton(
             onClick = { onSaveOAuthClientIds(driveId, oneDriveId) },
             modifier = Modifier.fillMaxWidth().testTag("oauth_save_ids_button"),
-          ) { Text("Save Client IDs") }
+          ) { Text(appStrings.vocabSave) }
 
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(

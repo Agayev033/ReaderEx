@@ -6,6 +6,7 @@ members = [
     "crates/database-core",
     "crates/application-core",
     "crates/reader-core",
+    "crates/reader-core-jni",
     "crates/ai-core",
     "crates/model-manager",
     "crates/vocabulary-core",

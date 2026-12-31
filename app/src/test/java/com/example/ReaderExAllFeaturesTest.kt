@@ -13,14 +13,23 @@ import com.example.data.ai.NativeLlamaBridge
 import com.example.data.ai.RecommendedGgufCatalog
 import com.example.data.audio.LocalSpeechAndTtsClients
 import com.example.data.audio.LocalVoiceCatalog
+import com.example.data.audio.NativeSherpaBridge
 import com.example.data.audio.VoiceModelKind
 import com.example.data.db.AppDatabase
 import com.example.data.db.NotebookEntity
+import android.content.Intent
 import com.example.data.reader.DjvuParser
+import com.example.data.reader.DocumentImporter
+import com.example.data.reader.DocxParser
+import com.example.data.reader.ImportResult
 import com.example.data.reader.MobiParser
+import com.example.data.reader.NativeDjvuBridge
+import com.example.data.reader.OdtParser
 import com.example.data.reader.OpdsParser
 import com.example.data.reader.QuoteCardGenerator
+import com.example.data.reader.RtfParser
 import com.example.data.reader.WebLookupClient
+import com.example.data.rust.RustCoreBridge
 import com.example.data.repository.AnkiDeckCatalog
 import com.example.data.repository.AnkiDeckDownloader
 import com.example.data.repository.AnkiDeckFormat
@@ -44,6 +53,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -434,12 +444,35 @@ class ReaderExAllFeaturesTest {
     assertEquals(2, webEntries.size)
     assertEquals("serenity", webEntries[0].headword)
 
-    // 3. Compact SMenigat JSON array
+    // 3. Compact SMenigat JSON array (forward and reverse sides)
     val arrJson = """[{"targetWord":"kitab","englishWord":"book"}]"""
     val arrEntries = DictionaryDeckParser.parseBytes(context, arrJson.toByteArray(), DictionaryFormat.AUTO, "az", "AZ Compact").getOrThrow()
     assertEquals(1, arrEntries.size)
     assertEquals("kitab", arrEntries[0].headword)
     assertEquals("book", arrEntries[0].definition)
+
+    val revEntries = DictionaryDeckParser.parseBytes(
+      context,
+      arrJson.toByteArray(),
+      DictionaryFormat.JSON_ARRAY,
+      sourceLang = "en",
+      sourceName = "EN→AZ Compact",
+      reverseSides = true,
+    ).getOrThrow()
+    assertEquals(1, revEntries.size)
+    assertEquals("book", revEntries[0].headword)
+    assertEquals("kitab", revEntries[0].definition)
+
+    // Bidirectional coverage: 28 base + 23 EN->[Lang] reverse compact dictionaries = 51
+    assertEquals(51, DefaultDictionaryCatalog.defaultDictionaries.size)
+    val nonEnglishCodes = AppLanguageCatalog.languages.map { it.code }.filter { it != "en" }
+    for (code in nonEnglishCodes) {
+      val rev = DefaultDictionaryCatalog.defaultDictionaries.find { it.id == "en_${code}_compact" }
+      assertTrue("Missing reverse EN->$code dictionary", rev != null)
+      assertTrue("Expected reverseSides=true for en_${code}_compact", rev!!.reverseSides)
+      assertEquals("en", rev.sourceLang)
+      assertEquals(code, rev.targetLang)
+    }
 
     // Reject insecure HTTP custom dictionary URL
     val httpFail = DefaultDictionaryDownloader.downloadAndParseUrl(context, "http://example.com/dict.tsv")
@@ -462,5 +495,185 @@ class ReaderExAllFeaturesTest {
     composeRule.onNodeWithTag("download_dict_az_en_wiktionary").performClick()
     composeRule.waitForIdle()
     assertEquals("az_en_wiktionary", clickedDictId)
+  }
+
+  @Test
+  fun documentImporter_routesMobiAzw3AndDjvuParsers() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val importer = DocumentImporter(context)
+
+    val badMobi = File(context.cacheDir, "sample_bad.mobi").apply { writeBytes("not a mobi".toByteArray()) }
+    val mobiRes = importer.importDownloadedFile(badMobi, "sample_bad.mobi", "MOBI") { null }
+    assertTrue("Expected MobiParser failure rather than TXT fallback, got $mobiRes", mobiRes is ImportResult.Failure)
+    assertTrue((mobiRes as ImportResult.Failure).reason.contains("MOBI", ignoreCase = true))
+
+    val badAzw3 = File(context.cacheDir, "sample_bad.azw3").apply { writeBytes("not an azw3".toByteArray()) }
+    val azwRes = importer.importDownloadedFile(badAzw3, "sample_bad.azw3", "") { null }
+    assertTrue("Expected AZW3 extension detection to route to MobiParser, got $azwRes", azwRes is ImportResult.Failure)
+
+    val badDjvu = File(context.cacheDir, "sample_bad.djvu").apply { writeBytes("not a djvu".toByteArray()) }
+    val djvuRes = importer.importDownloadedFile(badDjvu, "sample_bad.djvu", "DJVU") { null }
+    assertTrue("Expected DjvuParser failure rather than TXT fallback, got $djvuRes", djvuRes is ImportResult.Failure)
+    assertTrue((djvuRes as ImportResult.Failure).reason.contains("DjVu", ignoreCase = true))
+
+    badMobi.delete()
+    badAzw3.delete()
+    badDjvu.delete()
+  }
+
+  @Test
+  fun readerMediaService_isRegisteredWithMediaPlaybackType() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val intent = Intent("android.media.browse.MediaBrowserService").setPackage(context.packageName)
+    val resolved = context.packageManager.resolveService(intent, 0)
+    assertNotNull("ReaderMediaService must be declared in AndroidManifest.xml", resolved)
+    assertEquals("com.example.data.audio.ReaderMediaService", resolved!!.serviceInfo.name)
+    assertTrue(resolved.serviceInfo.exported)
+  }
+
+  @Test
+  fun nativeBridges_degradeGracefullyWithoutBundledSoFiles() {
+    assertFalse(RustCoreBridge.isNativeAvailable())
+    assertEquals(0f, RustCoreBridge.computeProgress(0, 0, 0.5f), 1e-4f)
+    assertEquals(0.375f, RustCoreBridge.computeProgress(1, 4, 0.5f), 1e-4f)
+    assertEquals(1f, RustCoreBridge.computeProgress(10, 4, 1f), 1e-4f)
+    assertTrue(RustCoreBridge.statusSummary().isNotBlank())
+
+    assertFalse(NativeDjvuBridge.isAvailable())
+    assertTrue(NativeDjvuBridge.runtimeStatusLabel().isNotBlank())
+
+    assertFalse(NativeSherpaBridge.isAvailable())
+    assertTrue(NativeSherpaBridge.runtimeStatusLabel().isNotBlank())
+
+    assertFalse(NativeLlamaBridge.isAvailable())
+    assertTrue(NativeLlamaBridge.runtimeStatusLabel().isNotBlank())
+  }
+
+  @Test
+  fun docxOdtRtfParsers_andDocumentImporter_extractChaptersCorrectly() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val importer = DocumentImporter(context)
+
+    // 1. DOCX
+    val docxFile = File(context.cacheDir, "sample_test.docx")
+    val docxXml = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body>
+          <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Chapter One</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Hello from DOCX world.</w:t></w:r></w:p>
+        </w:body>
+      </w:document>
+    """.trimIndent()
+    ZipOutputStream(docxFile.outputStream()).use { zos ->
+      zos.putNextEntry(ZipEntry("word/document.xml"))
+      zos.write(docxXml.toByteArray(Charsets.UTF_8))
+      zos.closeEntry()
+    }
+    val docxRes = importer.importDownloadedFile(docxFile, "sample_test.docx", "") { null }
+    assertTrue("Expected DOCX Success, got $docxRes", docxRes is ImportResult.Success)
+    val docxChapters = (docxRes as ImportResult.Success).chapters
+    assertEquals("DOCX", docxRes.book.format)
+    assertEquals("Chapter One", docxChapters[0].title)
+    assertTrue(docxChapters[0].plainText.contains("Hello from DOCX world."))
+
+    // 2. ODT
+    val odtFile = File(context.cacheDir, "sample_test.odt")
+    val odtXml = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+        <office:body><office:text>
+          <text:h text:outline-level="1">Opening</text:h>
+          <text:p>Hello from ODT document.</text:p>
+        </office:text></office:body>
+      </office:document-content>
+    """.trimIndent()
+    ZipOutputStream(odtFile.outputStream()).use { zos ->
+      zos.putNextEntry(ZipEntry("content.xml"))
+      zos.write(odtXml.toByteArray(Charsets.UTF_8))
+      zos.closeEntry()
+    }
+    val odtRes = importer.importDownloadedFile(odtFile, "sample_test.odt", "") { null }
+    assertTrue("Expected ODT Success, got $odtRes", odtRes is ImportResult.Success)
+    val odtChapters = (odtRes as ImportResult.Success).chapters
+    assertEquals("ODT", odtRes.book.format)
+    assertEquals("Opening", odtChapters[0].title)
+    assertTrue(odtChapters[0].plainText.contains("Hello from ODT document."))
+
+    // 3. RTF
+    val rtfFile = File(context.cacheDir, "sample_test.rtf").apply {
+      writeText("""{\rtf1\ansi{\fonttbl{\f0 Arial;}}Caf\'e9\par Reading \u8212? Notes}""", Charsets.ISO_8859_1)
+    }
+    val rtfRes = importer.importDownloadedFile(rtfFile, "sample_test.rtf", "") { null }
+    assertTrue("Expected RTF Success, got $rtfRes", rtfRes is ImportResult.Success)
+    val rtfText = (rtfRes as ImportResult.Success).chapters[0].plainText
+    assertEquals("RTF", rtfRes.book.format)
+    assertTrue("Expected Café in '$rtfText'", rtfText.contains("Café"))
+    assertTrue("Expected em-dash in '$rtfText'", rtfText.contains("—"))
+    assertFalse("fonttbl must be skipped: '$rtfText'", rtfText.contains("Arial"))
+
+    docxFile.delete()
+    odtFile.delete()
+    rtfFile.delete()
+  }
+
+  @Test
+  fun rustCoreBridge_allSixCrateFallbacks_matchDomainContracts() {
+    // 1. reader-core
+    assertEquals(0.375f, RustCoreBridge.computeProgress(1, 4, 0.5f), 1e-4f)
+    assertEquals(0f, RustCoreBridge.computeProgress(-2, 0, 0.5f), 1e-4f)
+
+    // 2. application-core
+    assertEquals(3L, RustCoreBridge.maxAllowedSpineIndex(0, 3L, 10L))
+    assertEquals(3L, RustCoreBridge.maxAllowedSpineIndex(1, 3L, 10L))
+    assertEquals(9L, RustCoreBridge.maxAllowedSpineIndex(2, 3L, 10L))
+
+    // 3. stats-core
+    assertEquals(2L, RustCoreBridge.estimateRemainingMinutes(1000L, 0.5f, 250))
+    assertNull(RustCoreBridge.estimateRemainingMinutes(1000L, 1.0f, 250))
+    assertNull(RustCoreBridge.estimateRemainingMinutes(0L, 0.2f, 250))
+
+    // 4. vocabulary-core
+    assertEquals(1, RustCoreBridge.computeNextSm2IntervalDays(0, 0, 2.5f, 4))
+    assertEquals(6, RustCoreBridge.computeNextSm2IntervalDays(1, 1, 2.5f, 4))
+    assertEquals(15, RustCoreBridge.computeNextSm2IntervalDays(2, 6, 2.5f, 4))
+    assertEquals(1, RustCoreBridge.computeNextSm2IntervalDays(4, 20, 2.5f, 0))
+
+    // 5. model-manager
+    val small = RustCoreBridge.estimateModelMemory(2_400L * 1024L * 1024L, 4096, 12_288L)
+    assertTrue(small.fitsComfortably)
+    assertTrue(small.estimatedTotalMb > 2_400L)
+    val huge = RustCoreBridge.estimateModelMemory(9_000L * 1024L * 1024L, 8192, 12_288L)
+    assertFalse(huge.fitsComfortably)
+
+    // 6. security-core
+    assertTrue(RustCoreBridge.isOutboundAllowed(isLocal = true, userConsented = false))
+    assertFalse(RustCoreBridge.isOutboundAllowed(isLocal = false, userConsented = false))
+    assertTrue(RustCoreBridge.isOutboundAllowed(isLocal = false, userConsented = true))
+  }
+
+  @Test
+  fun nativeSherpaBridge_resolvesModelDirs_andFailsSafelyWithoutNativeLibs() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val modelDir = File(context.cacheDir, "sherpa_unit_model").apply {
+      deleteRecursively()
+      mkdirs()
+    }
+    val onnxFile = File(modelDir, "model.onnx").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+    val tokensFile = File(modelDir, "tokens.txt").apply { writeText("a 0\nb 1\n") }
+    val outWav = File(context.cacheDir, "sherpa_out.wav").apply { delete() }
+
+    assertEquals(modelDir, NativeSherpaBridge.resolveModelDirectory(modelDir.absolutePath))
+    assertEquals(modelDir, NativeSherpaBridge.resolveModelDirectory(onnxFile.absolutePath))
+    assertNull(NativeSherpaBridge.resolveModelDirectory(File(context.cacheDir, "archive.tar.bz2").absolutePath))
+
+    // No native .so in Robolectric JVM — must return false/null safely without throwing
+    assertFalse(NativeSherpaBridge.synthesizeToWav(modelDir, "Hello", outWav))
+    assertNull(NativeSherpaBridge.transcribeWav(modelDir, outWav))
+
+    tokensFile.delete()
+    assertNull(NativeSherpaBridge.resolveModelDirectory(modelDir.absolutePath))
+    modelDir.deleteRecursively()
+    outWav.delete()
   }
 }

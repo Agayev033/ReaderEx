@@ -440,6 +440,8 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
+  suspend fun getChaptersForParallel(bookId: String): List<ChapterEntity> = repository.getChaptersOnce(bookId)
+
   fun saveChapterPosition(bookId: String, chapterIndex: Int, scroll: Float = 0f) {
     viewModelScope.launch {
       repository.updatePosition(bookId, chapterIndex, scroll)

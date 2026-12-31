@@ -13,6 +13,16 @@ on:
         required: true
         default: true
         type: boolean
+  workflow_call:
+    inputs:
+      llama_ref:
+        required: false
+        default: 'master'
+        type: string
+      enable_vulkan:
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -84,19 +94,37 @@ jobs:
             -DLLAMA_BUILD_SERVER=OFF
           cmake --build build-android --parallel 2
 
+      - name: Compile libreaderex_llama.so JNI wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLAMA_LIB_DIR="$(dirname "$(find build-android -name 'libllama.so' | head -n 1)")"
+          GGML_INC_DIR="llama-src/ggml/include"
+          cmake -S app/src/main/cpp -B build-jni \
+            -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_INCLUDE_DIR="${PWD}/llama-src/include" \
+            -DGGML_INCLUDE_DIR="${PWD}/${GGML_INC_DIR}" \
+            -DLLAMA_LIB_DIR="${PWD}/${LLAMA_LIB_DIR}"
+          cmake --build build-jni --parallel 2
+
       - name: Collect .so libraries & SHA-256 checksums
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist/llama-arm64-v8a
           find build-android -name '*.so' -exec cp -v {} dist/llama-arm64-v8a/ \;
-          test -n "$(ls -A dist/llama-arm64-v8a/*.so 2>/dev/null || true)"
+          find build-jni -name '*.so' -exec cp -v {} dist/llama-arm64-v8a/ \;
+          test -f dist/llama-arm64-v8a/libreaderex_llama.so
           sha256sum dist/llama-arm64-v8a/*.so > dist/llama-arm64-v8a/SHA256SUMS.txt
           {
-            echo "### llama.cpp Android arm64-v8a Libraries Ready"
+            echo "### llama.cpp + ReaderEX JNI (arm64-v8a) Libraries Ready"
             echo "- Vulkan enabled: \`${{ inputs.enable_vulkan }}\`"
             echo "- Ref: \`${{ inputs.llama_ref || 'master' }}\`"
-            echo "- Bundle into \`app/src/main/jniLibs/arm64-v8a/\` once the JNI wrapper is connected to \`LocalModelManager\`."
+            echo "- Copy all \`.so\` files into \`app/src/main/jniLibs/arm64-v8a/\` to activate \`NativeLlamaBridge\`."
           } >> "${GITHUB_STEP_SUMMARY}"
           ls -lh dist/llama-arm64-v8a/
 

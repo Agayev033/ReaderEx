@@ -97,7 +97,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.data.audio.ReaderMediaService
 import com.example.data.audio.TtsEngineMode
 import com.example.data.audio.TtsUiState
 import com.example.data.db.AnnotationEntity
@@ -109,11 +116,13 @@ import com.example.data.db.NotebookEntity
 import com.example.data.reader.BionicTextTransformer
 import com.example.data.reader.BookTranslationChunker
 import com.example.data.reader.CbzParser
+import com.example.data.reader.NativeDjvuBridge
 import com.example.data.reader.OfflineOcrManager
 import com.example.data.reader.PdfPageRenderer
 import com.example.data.reader.QuoteCardGenerator
 import com.example.data.reader.WebLookupEntry
 import com.example.data.repository.ReadingStatsCalculator
+import com.example.data.rust.RustCoreBridge
 import com.example.ui.components.NotebookEditorSheet
 import com.example.ui.state.LocalAppStrings
 import com.example.ui.state.ReaderAppearance
@@ -171,6 +180,7 @@ fun ReaderScreen(
   webLookupError: String? = null,
   onLookupWiktionary: (String) -> Unit = {},
   onLookupWikipedia: (String) -> Unit = {},
+  onClearWebLookup: () -> Unit = {},
   ttsEngineMode: TtsEngineMode = TtsEngineMode.DEVICE_OFFLINE,
   onSelectTtsEngine: (TtsEngineMode) -> Unit = {},
 ) {
@@ -218,8 +228,15 @@ fun ReaderScreen(
   var showToolsSheet by remember { mutableStateOf(false) }
   var showTtsBar by remember { mutableStateOf(false) }
   var displayMode by remember(book.id, initialDisplayMode) { mutableStateOf(initialDisplayMode) }
-  val isPageBased = book.format == "PDF" || book.format == "CBZ"
+  val isDjvuRaster = book.format == "DJVU" && NativeDjvuBridge.isAvailable()
+  val isPageBased = book.format == "PDF" || book.format == "CBZ" || isDjvuRaster
   val activityContext = androidx.compose.ui.platform.LocalContext.current
+  val notifPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) {
+    // Proceed starting foreground narration regardless; notification shade simply hides on API 33+ if denied.
+    ReaderMediaService.startBookNarration(activityContext, book.id)
+  }
 
   val scopedTranslations = remember(chapterTranslations, preferredTranslationLang) {
     if (chapterTranslations.isEmpty()) emptyList()
@@ -322,6 +339,7 @@ fun ReaderScreen(
       when {
         book.format == "PDF" -> PdfViewport(filePath = book.filePath, pageIndex = pdfPage)
         book.format == "CBZ" -> CbzViewport(filePath = book.filePath, pageIndex = pdfPage)
+        isDjvuRaster -> DjvuViewport(filePath = book.filePath, pageIndex = pdfPage)
         currentChapter != null -> SandboxedHtmlViewport(
           chapter = currentChapter,
           translation = currentTranslation,
@@ -488,11 +506,10 @@ fun ReaderScreen(
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = appStrings.readerPrev, tint = if (canPrev) fg else fg.copy(alpha = 0.3f))
           }
           val progressFrac = if (isPageBased) {
-            if (book.totalPages > 1) (pdfPage + 1).toFloat() / book.totalPages.toFloat() else 1f
+            RustCoreBridge.computeProgress(pdfPage, book.totalPages.coerceAtLeast(1), 1f)
           } else {
-            val totalCh = chapters.size.coerceAtLeast(1)
-            if (totalCh > 1) (chapterIdx + 1).toFloat() / totalCh.toFloat() else 1f
-          }.coerceIn(0f, 1f)
+            RustCoreBridge.computeProgress(chapterIdx, chapters.size.coerceAtLeast(1), 1f)
+          }
           val pct = (progressFrac * 100f).toInt().coerceIn(0, 100)
           val etaMins = remember(book.totalWords, progressFrac) {
             ReadingStatsCalculator.estimateRemainingMinutes(book.totalWords, progressFrac)
@@ -845,11 +862,11 @@ fun ReaderScreen(
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).height(460.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text("Dictionary & Web Reference", style = MaterialTheme.typography.titleLarge)
+        Text(appStrings.readerDictionary, style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(
           value = dictionaryQuery,
           onValueChange = onDictionaryQueryChange,
-          placeholder = { Text("Enter word or Japanese term…") },
+          placeholder = { Text(appStrings.dictSearchHint) },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("reader_dict_input"),
         )
@@ -859,12 +876,20 @@ fun ReaderScreen(
               onClick = { onLookupWiktionary(dictionaryQuery) },
               enabled = !webLookupBusy,
               modifier = Modifier.weight(1f).testTag("reader_wiktionary_button"),
-            ) { Text(if (webLookupBusy) "Looking up…" else "Wiktionary (Web)") }
+            ) { Text(if (webLookupBusy) "…" else "Wiktionary") }
             androidx.compose.material3.OutlinedButton(
               onClick = { onLookupWikipedia(dictionaryQuery) },
               enabled = !webLookupBusy,
               modifier = Modifier.weight(1f).testTag("reader_wikipedia_button"),
-            ) { Text("Wikipedia (Web)") }
+            ) { Text("Wikipedia") }
+          }
+        }
+        if (webLookupEntries.isNotEmpty() || webLookupError != null) {
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            androidx.compose.material3.TextButton(
+              onClick = onClearWebLookup,
+              modifier = Modifier.testTag("reader_clear_web_lookup_button"),
+            ) { Text(appStrings.dictClear) }
           }
         }
         webLookupError?.let { err ->
@@ -972,6 +997,18 @@ fun ReaderScreen(
           add(Triple(appStrings.bookmarksAndNotes, Icons.Outlined.BookmarkAdd, "reader_annotate_button") to { showToolsSheet = false; showAnnotateSheet = true })
           add(Triple(appStrings.notebooksTab, Icons.Outlined.EditNote, "reader_notebook_button") to { showToolsSheet = false; showNotebookSheet = true })
           add(Triple(appStrings.splitReader, Icons.Outlined.ViewColumn, "reader_split_view_button") to { showToolsSheet = false; onOpenParallelReader() })
+          if (!isPageBased) {
+            add(Triple(appStrings.readAloud, Icons.Outlined.Headphones, "reader_background_audio_button") to {
+              showToolsSheet = false
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(activityContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+              ) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              } else {
+                ReaderMediaService.startBookNarration(activityContext, book.id)
+              }
+            })
+          }
         }
         toolItems.forEach { (meta, action) ->
           val (label, icon, tag) = meta
@@ -1024,11 +1061,11 @@ fun ReaderScreen(
     }
     ModalBottomSheet(onDismissRequest = { showSearchSheet = false }) {
       Column(modifier = Modifier.padding(20.dp).height(380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Search in Book", style = MaterialTheme.typography.titleLarge)
+        Text(appStrings.searchInBook, style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          placeholder = { Text("Type keyword…") },
+          placeholder = { Text(appStrings.dictSearchHint) },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("reader_inbook_search_input"),
         )
@@ -1066,8 +1103,11 @@ fun ReaderScreen(
       ocrLoading = true
       ocrError = null
       val bmp = withContext(Dispatchers.IO) {
-        if (book.format == "CBZ") CbzParser.decodePage(File(book.filePath), pdfPage, maxDimensionPx = 2200)
-        else PdfPageRenderer.renderPage(book.filePath, pdfPage, targetWidthPx = 1600)
+        when {
+          book.format == "CBZ" -> CbzParser.decodePage(File(book.filePath), pdfPage, maxDimensionPx = 2200)
+          isDjvuRaster -> NativeDjvuBridge.renderPage(File(book.filePath), pdfPage, targetWidthPx = 1600)
+          else -> PdfPageRenderer.renderPage(book.filePath, pdfPage, targetWidthPx = 1600)
+        }
       }
       if (bmp == null) {
         ocrLoading = false
@@ -1374,6 +1414,36 @@ private fun CbzViewport(filePath: String, pageIndex: Int) {
       )
       failed -> Text("Could not decode comic page ${pageIndex + 1}.", style = MaterialTheme.typography.bodyMedium)
       else -> Text("Loading comic page ${pageIndex + 1}…", style = MaterialTheme.typography.bodyMedium)
+    }
+  }
+}
+
+@Composable
+private fun DjvuViewport(filePath: String, pageIndex: Int) {
+  var bitmap by remember(filePath, pageIndex) { mutableStateOf<Bitmap?>(null) }
+  var failed by remember(filePath, pageIndex) { mutableStateOf(false) }
+  LaunchedEffect(filePath, pageIndex) {
+    failed = false
+    bitmap = NativeDjvuBridge.renderPage(File(filePath), pageIndex)
+    if (bitmap == null) failed = true
+  }
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(12.dp),
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    val bmp = bitmap
+    when {
+      bmp != null -> Image(
+        bitmap = bmp.asImageBitmap(),
+        contentDescription = "DjVu page ${pageIndex + 1}",
+        contentScale = ContentScale.FillWidth,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      failed -> Text("Could not render DjVu page ${pageIndex + 1}.", style = MaterialTheme.typography.bodyMedium)
+      else -> Text("Rendering DjVu page ${pageIndex + 1}…", style = MaterialTheme.typography.bodyMedium)
     }
   }
 }

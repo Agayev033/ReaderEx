@@ -466,18 +466,32 @@ class SyncAndSpeechCoordinator(
             if (bytes < 640L) {
               onBanner("Recording was empty; hold longer and speak.")
             } else {
-              val isLocal = LocalSpeechAndTtsClients.isLoopbackUrl(cfg.localAsrUrl)
-              val key = if (isLocal) null else repository.credentials.getSecret("openai")
-              LocalSpeechAndTtsClients.transcribeAudioFile(cfg.localAsrUrl, cfg.localAsrModel, wavFile, key).fold(
-                onSuccess = { text ->
-                  _lastTranscript.value = text.ifBlank { "(No speech recognized)" }
-                  repository.logNetworkEvent("asr_parakeet", "Parakeet / Whisper ASR", isLocal, "transcribe", cfg.localAsrModel, bytes, "OK")
-                },
-                onFailure = { err ->
-                  repository.logNetworkEvent("asr_parakeet", "Parakeet / Whisper ASR", isLocal, "transcribe", cfg.localAsrModel, bytes, "ERROR")
-                  onBanner(err.message ?: "ASR transcription failed.")
-                },
-              )
+              val nativeAsrDir = if (com.example.data.audio.NativeSherpaBridge.isAvailable()) {
+                com.example.data.audio.NativeSherpaBridge.findInstalledAsrModelDir(_installedVoicePacks.value)
+              } else null
+              val nativeText = if (nativeAsrDir != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                  com.example.data.audio.NativeSherpaBridge.transcribeWav(nativeAsrDir, wavFile)
+                }
+              } else null
+
+              if (nativeText != null) {
+                _lastTranscript.value = nativeText.ifBlank { "(No speech recognized)" }
+                repository.logNetworkEvent("asr_sherpa_local", "On-Device sherpa-onnx ASR", true, "transcribe", nativeAsrDir?.name ?: "sherpa", bytes, "OK")
+              } else {
+                val isLocal = LocalSpeechAndTtsClients.isLoopbackUrl(cfg.localAsrUrl)
+                val key = if (isLocal) null else repository.credentials.getSecret("openai")
+                LocalSpeechAndTtsClients.transcribeAudioFile(cfg.localAsrUrl, cfg.localAsrModel, wavFile, key).fold(
+                  onSuccess = { text ->
+                    _lastTranscript.value = text.ifBlank { "(No speech recognized)" }
+                    repository.logNetworkEvent("asr_parakeet", "Parakeet / Whisper ASR", isLocal, "transcribe", cfg.localAsrModel, bytes, "OK")
+                  },
+                  onFailure = { err ->
+                    repository.logNetworkEvent("asr_parakeet", "Parakeet / Whisper ASR", isLocal, "transcribe", cfg.localAsrModel, bytes, "ERROR")
+                    onBanner(err.message ?: "ASR transcription failed.")
+                  },
+                )
+              }
             }
           },
           onFailure = { err ->

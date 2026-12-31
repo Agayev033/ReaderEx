@@ -1,0 +1,107 @@
+name: Build sherpa-onnx for Android (Parakeet, Whisper & Kokoro/Piper)
+
+on:
+  workflow_dispatch:
+    inputs:
+      sherpa_ref:
+        description: 'k2-fsa/sherpa-onnx git tag or branch'
+        required: true
+        default: 'v1.11.4'
+        type: string
+  workflow_call:
+    inputs:
+      sherpa_ref:
+        required: false
+        default: 'v1.11.4'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sherpa-onnx-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-sherpa-android:
+    name: Compile libsherpa-onnx-jni.so (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out ReaderEX
+        uses: actions/checkout@v6
+
+      - name: Install build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build git wget unzip
+
+      - name: Locate / install Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -d "${SDK_ROOT}/ndk" ] && [ -n "$(ls -A "${SDK_ROOT}/ndk" 2>/dev/null || true)" ]; then
+            NDK_DIR="$(find "${SDK_ROOT}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          else
+            SDKMANAGER="$(command -v sdkmanager || find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1)"
+            set +o pipefail
+            yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+            set -o pipefail
+            "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;27.2.12479018"
+            NDK_DIR="${SDK_ROOT}/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+
+      - name: Clone k2-fsa/sherpa-onnx
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${{ inputs.sherpa_ref || 'v1.11.4' }}" https://github.com/k2-fsa/sherpa-onnx.git sherpa-src
+
+      - name: Build sherpa-onnx arm64-v8a JNI & C-API shared libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SHERPA_ONNX_ENABLE_C_API=ON
+          cd sherpa-src
+          ./build-android-arm64-v8a.sh
+
+      - name: Build ReaderEX sherpa-onnx JNI bridge (libreaderex_sherpa.so)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S app/src/main/cpp/sherpa -B build-readerex-sherpa -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSHERPA_INCLUDE_DIR="${PWD}/sherpa-src/build-android-arm64-v8a/install/include" \
+            -DSHERPA_LIB_DIR="${PWD}/sherpa-src/build-android-arm64-v8a/install/lib"
+          cmake --build build-readerex-sherpa --parallel
+
+      - name: Collect arm64-v8a .so artifacts & SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/sherpa-arm64-v8a
+          find sherpa-src/build-android-arm64-v8a/install/lib -name '*.so' -exec cp -v {} dist/sherpa-arm64-v8a/ \;
+          cp -v build-readerex-sherpa/libreaderex_sherpa.so dist/sherpa-arm64-v8a/
+          sha256sum dist/sherpa-arm64-v8a/*.so > dist/sherpa-arm64-v8a/SHA256SUMS.txt
+          {
+            echo "### sherpa-onnx Android arm64-v8a Ready"
+            echo "Supports on-device **NVIDIA Parakeet TDT**, **Whisper**, **Kokoro-82M**, and **Piper VITS** models via \`libreaderex_sherpa.so\`."
+            echo "Copy the \`.so\` files into \`app/src/main/jniLibs/arm64-v8a/\`."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload sherpa-onnx Android artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: readerex-sherpa-onnx-arm64-v8a
+          path: dist/sherpa-arm64-v8a
+          if-no-files-found: error
+          retention-days: 30

@@ -46,6 +46,7 @@ import com.example.data.ai.LocalModelManager
 import com.example.data.audio.CuratedVoiceModel
 import com.example.data.audio.InstalledVoicePack
 import com.example.data.audio.LocalVoiceCatalog
+import com.example.data.audio.NativeSherpaBridge
 import com.example.data.audio.OfflineVoiceInfo
 import com.example.data.audio.SpeechEndpointConfig
 import com.example.data.audio.TtsEngineMode
@@ -110,6 +111,11 @@ fun LocalSpeechAndVoiceCard(
         )
       }
 
+      Text(
+        NativeSherpaBridge.runtimeStatusLabel(),
+        style = MaterialTheme.typography.labelSmall,
+        color = if (NativeSherpaBridge.isAvailable()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+      )
       Text("Active Narration Engine", style = MaterialTheme.typography.labelLarge)
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         TtsEngineMode.entries.chunked(2).forEach { pair ->
@@ -233,7 +239,7 @@ fun LocalSpeechAndVoiceCard(
             azureKey = ""
           },
           modifier = Modifier.weight(1f).testTag("speech_save_config_button"),
-        ) { Text("Save Speech Settings") }
+        ) { Text(appStrings.vocabSave) }
 
         Button(
           onClick = {
@@ -283,7 +289,7 @@ fun LocalSpeechAndVoiceCard(
                 Text("${pack.kind.label} • ${LocalModelManager.formatBytes(pack.sizeBytes)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
               }
               IconButton(onClick = { onDeleteVoicePack(pack) }) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete voice pack")
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = appStrings.libraryRemoveBtn)
               }
             }
           }
@@ -305,7 +311,7 @@ fun LocalSpeechAndVoiceCard(
               modifier = Modifier.testTag("download_voice_${item.id}"),
             ) {
               Icon(Icons.Outlined.Download, contentDescription = null)
-              Text(" Get")
+              Text(" ${appStrings.ankiGet}")
             }
           }
         }

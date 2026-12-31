@@ -312,6 +312,31 @@ class TtsManager(private val context: Context) {
       }
       return
     }
+    if (activeMode == TtsEngineMode.DEVICE_OFFLINE && NativeSherpaBridge.isAvailable()) {
+      val ttsModelDir = NativeSherpaBridge.findInstalledTtsModelDir(LocalVoiceCatalog.loadInstalled(context))
+      if (ttsModelDir != null) {
+        val outWav = File(context.cacheDir, "sherpa_tts_$index.wav")
+        val speed = _state.value.rate
+        scope.launch {
+          val ok = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            NativeSherpaBridge.synthesizeToWav(
+              modelDir = ttsModelDir,
+              text = seg.text,
+              outputWav = outWav,
+              speakerId = 0,
+              speed = speed,
+            )
+          }
+          if (ok && _state.value.isPlaying && _state.value.currentSentenceIndex == index) {
+            _state.value = _state.value.copy(languageNote = "On-device sherpa-onnx TTS")
+            playAudioFile(outWav)
+          } else if (_state.value.isPlaying && _state.value.currentSentenceIndex == index) {
+            speakWithAndroidTts(seg, index)
+          }
+        }
+        return
+      }
+    }
     speakWithAndroidTts(seg, index)
   }
 
@@ -408,6 +433,7 @@ class TtsManager(private val context: Context) {
     tts?.stop()
     tts?.shutdown()
     tts = null
+    NativeSherpaBridge.release()
     scope.cancel()
     _state.value = _state.value.copy(
       isPlaying = false,

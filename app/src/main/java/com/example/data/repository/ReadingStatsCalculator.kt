@@ -75,11 +75,11 @@ object ReadingStatsCalculator {
   }
 
   fun estimateRemainingMinutes(totalWords: Int, progressFraction: Float, wpm: Int = DEFAULT_WPM): Long? {
-    if (totalWords <= 0 || progressFraction >= 0.999f) return null
-    val safeWpm = wpm.coerceIn(80, 600)
-    val remainingWords = (totalWords * (1f - progressFraction.coerceIn(0f, 1f))).toLong()
-    if (remainingWords <= 0L) return null
-    return ((remainingWords + safeWpm - 1L) / safeWpm).coerceAtLeast(1L)
+    return com.example.data.rust.RustCoreBridge.estimateRemainingMinutes(
+      totalWords = totalWords.toLong(),
+      progressFraction = progressFraction,
+      wpm = wpm,
+    )
   }
 
   fun compute(

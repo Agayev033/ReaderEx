@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.state.LocalAppStrings
 import com.example.ui.state.PendingConsentRequest
 
 @Composable
@@ -52,6 +53,7 @@ fun ConsentDialog(
   onAllow: () -> Unit,
   onCancel: () -> Unit,
 ) {
+  val appStrings = LocalAppStrings.current
   AlertDialog(
     onDismissRequest = onCancel,
     icon = {
@@ -91,7 +93,7 @@ fun ConsentDialog(
     },
     dismissButton = {
       TextButton(onClick = onCancel, modifier = Modifier.testTag("consent_cancel_button")) {
-        Text(stringResource(R.string.consent_cancel))
+        Text(appStrings.libraryCancel)
       }
     },
   )

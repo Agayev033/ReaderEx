@@ -81,7 +81,7 @@ class DocumentImporter(private val context: Context) {
     existingShaLookup: (String) -> BookEntity?,
   ): ImportResult {
     val format = when (formatHint.uppercase()) {
-      "EPUB", "PDF", "FB2", "CBZ", "TXT", "MD", "HTML" -> formatHint.uppercase()
+      "EPUB", "PDF", "FB2", "CBZ", "MOBI", "AZW3", "DJVU", "DOCX", "ODT", "RTF", "TXT", "MD", "HTML" -> formatHint.uppercase()
       else -> detectFormat(displayName.substringAfterLast('.', "").lowercase(), "")
     }
     return importLocalFile(
@@ -171,6 +171,56 @@ class DocumentImporter(private val context: Context) {
               wordCount = 0,
             )
           )
+        }
+        "MOBI", "AZW3" -> {
+          val parsed = runCatching { MobiParser.parse(destFile, fallbackTitle) }.getOrElse {
+            destFile.delete()
+            return ImportResult.Failure(it.message ?: "Invalid or unsupported MOBI/AZW3 file.")
+          }
+          title = parsed.title
+          author = overrideAuthor ?: parsed.author
+          parsedChapters = parsed.chapters
+          totalPages = parsedChapters.size
+        }
+        "DJVU" -> {
+          val parsed = runCatching { DjvuParser.parse(destFile, fallbackTitle) }.getOrElse {
+            destFile.delete()
+            return ImportResult.Failure(it.message ?: "Invalid or image-only DjVu file.")
+          }
+          title = parsed.title
+          author = overrideAuthor ?: parsed.author
+          parsedChapters = parsed.chapters
+          totalPages = parsedChapters.size
+        }
+        "DOCX" -> {
+          val parsed = runCatching { DocxParser.parse(destFile, fallbackTitle) }.getOrElse {
+            destFile.delete()
+            return ImportResult.Failure(it.message ?: "Invalid DOCX document.")
+          }
+          title = parsed.title
+          author = overrideAuthor ?: parsed.author
+          parsedChapters = parsed.chapters
+          totalPages = parsedChapters.size
+        }
+        "ODT" -> {
+          val parsed = runCatching { OdtParser.parse(destFile, fallbackTitle) }.getOrElse {
+            destFile.delete()
+            return ImportResult.Failure(it.message ?: "Invalid ODT document.")
+          }
+          title = parsed.title
+          author = overrideAuthor ?: parsed.author
+          parsedChapters = parsed.chapters
+          totalPages = parsedChapters.size
+        }
+        "RTF" -> {
+          val parsed = runCatching { RtfParser.parse(destFile, fallbackTitle) }.getOrElse {
+            destFile.delete()
+            return ImportResult.Failure(it.message ?: "Invalid RTF document.")
+          }
+          title = parsed.title
+          author = overrideAuthor ?: parsed.author
+          parsedChapters = parsed.chapters
+          totalPages = parsedChapters.size
         }
         "HTML", "XHTML" -> {
           require(destFile.length() <= ArchiveSanitizer.MAX_SINGLE_ENTRY_BYTES) {
@@ -279,6 +329,12 @@ class DocumentImporter(private val context: Context) {
     ext == "pdf" || mime.contains("pdf") -> "PDF"
     ext == "fb2" || mime.contains("fictionbook") -> "FB2"
     ext == "cbz" || mime.contains("comicbook+zip") || mime.contains("cbz") -> "CBZ"
+    ext == "mobi" || ext == "prc" || mime.contains("mobipocket") -> "MOBI"
+    ext == "azw3" || ext == "azw" || mime.contains("amazon.ebook") -> "AZW3"
+    ext == "djvu" || ext == "djv" || mime.contains("djvu") -> "DJVU"
+    ext == "docx" || mime.contains("wordprocessingml") -> "DOCX"
+    ext == "odt" || mime.contains("opendocument.text") -> "ODT"
+    ext == "rtf" || mime.contains("rtf") -> "RTF"
     ext == "html" || ext == "htm" || ext == "xhtml" || mime.contains("html") -> "HTML"
     ext == "md" || ext == "markdown" -> "MD"
     else -> "TXT"
