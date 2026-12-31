@@ -174,7 +174,7 @@ object MobiParser {
             repeat(length) { out.write(32) }
           } else {
             val history = out.toByteArray()
-            repeat(length) { out.write(history[history.size - distance]) }
+            repeat(length) { out.write(history[history.size - distance].toInt() and 0xFF) }
           }
         }
         else -> {
