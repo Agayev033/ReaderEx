@@ -78,8 +78,26 @@ jobs:
         run: |
           set -euo pipefail
           VULKAN_FLAG="OFF"
+          EXTRA_CXX_FLAGS=""
           if [ "${{ inputs.enable_vulkan }}" = "true" ]; then
             VULKAN_FLAG="ON"
+            # Android NDK ships vulkan/vulkan.h but not the Vulkan-Hpp C++ header
+            # required by ggml-vulkan-types.h. Fetch the tag matching the NDK's
+            # Vulkan header version so vulkan.hpp and vulkan.h stay in sync.
+            NDK_VULKAN_HDR="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/vulkan/vulkan_core.h"
+            VK_HEADER_VERSION="$(grep -m1 '^#define VK_HEADER_VERSION ' "${NDK_VULKAN_HDR}" | awk '{print $3}')"
+            test -n "${VK_HEADER_VERSION}"
+            mkdir -p vulkan-hpp/include/vulkan
+            for TAG in "v1.4.${VK_HEADER_VERSION}" "v1.3.${VK_HEADER_VERSION}"; do
+              if curl --proto '=https' --tlsv1.2 --retry 3 --fail --silent --show-error \
+                "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Hpp/${TAG}/vulkan/vulkan.hpp" \
+                -o vulkan-hpp/include/vulkan/vulkan.hpp; then
+                echo "Using Vulkan-Hpp ${TAG}"
+                break
+              fi
+            done
+            test -s vulkan-hpp/include/vulkan/vulkan.hpp
+            EXTRA_CXX_FLAGS="-I${PWD}/vulkan-hpp/include"
           fi
           cmake -S llama-src -B build-android \
             -G Ninja \
@@ -87,6 +105,7 @@ jobs:
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS="${EXTRA_CXX_FLAGS}" \
             -DBUILD_SHARED_LIBS=ON \
             -DGGML_VULKAN="${VULKAN_FLAG}" \
             -DGGML_OPENMP=OFF \

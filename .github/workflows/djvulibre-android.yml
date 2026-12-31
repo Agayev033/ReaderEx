@@ -73,6 +73,7 @@ jobs:
           export PATH="${TOOLCHAIN}/bin:${PATH}"
           export CC="aarch64-linux-android${API}-clang"
           export CXX="aarch64-linux-android${API}-clang++"
+          export CC_FOR_BUILD=gcc
           export AR="llvm-ar"
           export RANLIB="llvm-ranlib"
           export STRIP="llvm-strip"
@@ -80,13 +81,13 @@ jobs:
           cd djvu-src
           ./autogen.sh
           ./configure \
+            --build=x86_64-pc-linux-gnu \
             --host=aarch64-linux-android \
             --prefix="${PWD}/../djvu-install" \
             --enable-shared \
             --disable-static \
             --disable-desktopfiles \
             --disable-xmltools \
-            --without-qt \
             --without-jpeg \
             --without-tiff
           make -C libdjvu -j2
