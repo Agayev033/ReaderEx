@@ -337,5 +337,6 @@ jobs:
           fail_on_unmatched_files: false
           files: |
             dist/**/*.apk
+            dist/**/*.ipa
             dist/**/*.tar.gz
             dist/**/*.sha256

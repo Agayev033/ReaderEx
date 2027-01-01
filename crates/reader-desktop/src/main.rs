@@ -1,313 +1,763 @@
-//! Cross-platform desktop ReaderEX shell (Linux/Windows/macOS) built on the shared Rust core.
+//! ReaderEX desktop shell — full-featured cross-platform reader built on the shared Rust core.
+
+mod html;
+mod model;
+mod parser;
+mod tts;
+mod ui;
 
 use eframe::egui;
-use reader_core::{compute_progress, BookFormat, LayoutMode, ThemePreset, TypographySettings};
-use security_core::safe_archive_destination;
-use stats_core::estimate_remaining_minutes;
+use egui::{Color32, RichText, Stroke, TextureHandle, Vec2};
+use model::{Annotation, BookRecord, LibraryData};
+use reader_core::{compute_progress, LayoutMode, ThemePreset};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
+use tts::SpeechEngine;
+
+const APP_NAME: &str = "ReaderEX";
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1200.0, 800.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280.0, 840.0])
+            .with_min_inner_size([720.0, 520.0])
+            .with_title(APP_NAME),
         ..Default::default()
     };
     eframe::run_native(
-        "ReaderEX",
+        APP_NAME,
         options,
-        Box::new(|_cc| Ok(Box::new(ReaderApp::default()))),
+        Box::new(|cc| {
+            configure_fonts(&cc.egui_ctx);
+            Ok(Box::new(ReaderApp::new(cc)))
+        }),
     )
 }
 
-#[derive(Default)]
-struct ReaderApp {
-    library: Vec<BookEntry>,
-    selected: Option<usize>,
-    query: String,
-    content: String,
-    status: String,
-    scroll_progress: f32,
-    settings: TypographySettings,
+fn configure_fonts(ctx: &egui::Context) {
+    // egui's embedded Ubuntu/Noto fallback fonts guarantee consistent rendering across
+    // Linux, macOS, Windows, and iOS without shipping platform-specific font files.
+    ctx.set_pixels_per_point(1.0);
 }
 
-#[derive(Clone)]
-struct BookEntry {
-    path: PathBuf,
-    title: String,
-    format: BookFormat,
-    words: u64,
+/// Calm editorial palette derived from the Android `ui/theme/Color.kt` theme.
+#[derive(Debug, Clone, Copy)]
+struct Palette {
+    bg: Color32,
+    surface: Color32,
+    card: Color32,
+    text: Color32,
+    muted: Color32,
+    hairline: Color32,
+    accent: Color32,
+    accent_soft: Color32,
+    warm: Color32,
+}
+
+impl Palette {
+    fn from_theme(theme: ThemePreset) -> Self {
+        match theme {
+            ThemePreset::Paper => Self {
+                bg: hex(0xFAF6EE),
+                surface: hex(0xF3ECE0),
+                card: hex(0xFFFDF9),
+                text: hex(0x1C1B17),
+                muted: hex(0x5D594F),
+                hairline: hex(0xE3DAC9),
+                accent: hex(0x1B4D43),
+                accent_soft: hex(0xD6ECE6),
+                warm: hex(0xB85A35),
+            },
+            ThemePreset::Sepia => Self {
+                bg: hex(0xF4E7D3),
+                surface: hex(0xEAD9BE),
+                card: hex(0xF9F0E1),
+                text: hex(0x3B2A1A),
+                muted: hex(0x7B6047),
+                hairline: hex(0xDAC6A7),
+                accent: hex(0x8A4B26),
+                accent_soft: hex(0xEAD4BC),
+                warm: hex(0xA9562E),
+            },
+            ThemePreset::Night => Self {
+                bg: hex(0x121514),
+                surface: hex(0x1A1E1C),
+                card: hex(0x222724),
+                text: hex(0xEDE8DD),
+                muted: hex(0xA9A295),
+                hairline: hex(0x313734),
+                accent: hex(0x6FC2B0),
+                accent_soft: hex(0x173A33),
+                warm: hex(0xE7A281),
+            },
+            ThemePreset::Amoled => Self {
+                bg: Color32::BLACK,
+                surface: hex(0x0C0C0C),
+                card: hex(0x141414),
+                text: hex(0xE8E4DA),
+                muted: hex(0x9A9387),
+                hairline: hex(0x282828),
+                accent: hex(0x6FC2B0),
+                accent_soft: hex(0x12312B),
+                warm: hex(0xE7A281),
+            },
+            ThemePreset::EInk => Self {
+                bg: Color32::WHITE,
+                surface: hex(0xF5F5F5),
+                card: Color32::WHITE,
+                text: Color32::BLACK,
+                muted: hex(0x444444),
+                hairline: hex(0xBBBBBB),
+                accent: Color32::BLACK,
+                accent_soft: hex(0xE5E5E5),
+                warm: hex(0x333333),
+            },
+        }
+    }
+}
+
+fn hex(rgb: u32) -> Color32 {
+    Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Library,
+    Reader,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SidePanel {
+    Toc,
+    Search,
+    Notes,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SortOrder {
+    Recent,
+    Title,
+    Author,
+    Progress,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShelfFilter {
+    All,
+    Favorites,
+    InProgress,
+}
+
+#[derive(Debug, Clone)]
+struct Toast {
+    message: String,
+    is_error: bool,
+    at: Instant,
+}
+
+struct ReaderApp {
+    library: LibraryData,
+    screen: Screen,
+    side_panel: SidePanel,
+    sort: SortOrder,
+    library_query: String,
+    shelf_filter: ShelfFilter,
+    active_book_id: Option<String>,
+    chapter_index: usize,
+    scroll_fraction: f32,
+    page_index: usize,
+    doc: Option<parser::ParsedDocument>,
+    textures: HashMap<String, TextureHandle>,
+    speech: SpeechEngine,
+    search_query: String,
+    search_results: Vec<(usize, String, String)>,
+    toast: Option<Toast>,
+    note_dialog: Option<NoteDraft>,
+    confirm_delete: Option<String>,
+    show_style: bool,
+    last_tick: Instant,
+    save_timer: Instant,
+    content_height: f32,
+    viewport_height: f32,
+    pending_scroll: Option<f32>,
+}
+
+#[derive(Debug, Clone)]
+struct NoteDraft {
+    quote: String,
+    note: String,
+    style: String,
+    color: String,
 }
 
 impl ReaderApp {
-    fn open_file(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Books", &["txt", "md", "html", "htm", "fb2"])
-            .pick_file()
-        {
-            self.load_path(path);
+    fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+        let library = LibraryData::load();
+        Self {
+            library,
+            screen: Screen::Library,
+            side_panel: SidePanel::Toc,
+            sort: SortOrder::Recent,
+            library_query: String::new(),
+            shelf_filter: ShelfFilter::All,
+            active_book_id: None,
+            chapter_index: 0,
+            scroll_fraction: 0.0,
+            page_index: 0,
+            doc: None,
+            textures: HashMap::new(),
+            speech: SpeechEngine::detect(),
+            search_query: String::new(),
+            search_results: Vec::new(),
+            toast: None,
+            note_dialog: None,
+            confirm_delete: None,
+            show_style: false,
+            last_tick: Instant::now(),
+            save_timer: Instant::now(),
+            content_height: 0.0,
+            viewport_height: 0.0,
+            pending_scroll: None,
         }
     }
 
-    fn load_path(&mut self, path: PathBuf) {
-        match read_book(&path) {
-            Ok((title, format, content)) => {
-                let words = content.split_whitespace().count() as u64;
-                let entry = BookEntry {
-                    path: path.clone(),
-                    title: title.clone(),
-                    format,
-                    words,
-                };
-                self.content = content;
-                self.scroll_progress = 0.0;
-                self.status = format!(
-                    "Opened {} ({:?}, {} words)",
-                    entry.title, entry.format, entry.words
-                );
-                self.selected = Some(self.library.len());
-                self.library.push(entry);
-            }
-            Err(err) => self.status = format!("Open failed: {err}"),
-        }
+    fn palette(&self) -> Palette {
+        Palette::from_theme(self.library.settings.typography.theme)
     }
 
-    fn apply_theme(&self, ctx: &egui::Context) {
-        let mut visuals = match self.settings.theme {
-            ThemePreset::Paper => egui::Visuals::light(),
-            ThemePreset::Sepia => {
-                let mut v = egui::Visuals::light();
-                v.panel_fill = egui::Color32::from_rgb(244, 236, 216);
-                v.extreme_bg_color = egui::Color32::from_rgb(251, 246, 232);
-                v
-            }
-            ThemePreset::Night => egui::Visuals::dark(),
-            ThemePreset::Amoled => {
-                let mut v = egui::Visuals::dark();
-                v.panel_fill = egui::Color32::BLACK;
-                v.extreme_bg_color = egui::Color32::BLACK;
-                v
-            }
-            ThemePreset::EInk => egui::Visuals::light(),
-        };
-        visuals.override_text_color = Some(match self.settings.theme {
-            ThemePreset::Night | ThemePreset::Amoled => egui::Color32::from_gray(230),
-            ThemePreset::Sepia => egui::Color32::from_rgb(56, 40, 24),
-            _ => egui::Color32::from_gray(20),
+    fn notify(&mut self, message: impl Into<String>, is_error: bool) {
+        self.toast = Some(Toast {
+            message: message.into(),
+            is_error,
+            at: Instant::now(),
         });
+    }
+
+    fn save(&mut self) {
+        self.library.version = 1;
+        if let Err(e) = self.library.save() {
+            self.notify(format!("Could not save library: {e}"), true);
+        }
+    }
+
+    fn books_dir() -> PathBuf {
+        LibraryData::storage_path()
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join("books")
+    }
+
+    /// Imports one book file: dedups by SHA-256, copies into the library folder, and parses it.
+    /// Returns `true` when a new book was added.
+    fn import_file(&mut self, path: &Path) -> bool {
+        let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
+            return false;
+        };
+        let format = parser::detect_format(path);
+        let sha = match parser::sha256_file(path) {
+            Ok(s) => s,
+            Err(e) => {
+                self.notify(format!("Failed to read {file_name}: {e}"), true);
+                return false;
+            }
+        };
+        if let Some(existing) = self.library.find_by_sha256(&sha) {
+            self.notify(
+                format!(
+                    "'{file_name}' is already in your library as '{}'.",
+                    existing.title
+                ),
+                false,
+            );
+            return false;
+        }
+        let doc = match parser::parse_document(path) {
+            Ok(d) => d,
+            Err(e) => {
+                self.notify(format!("Cannot parse {file_name}: {e}"), true);
+                return false;
+            }
+        };
+        let id = model::make_id();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("txt")
+            .to_ascii_lowercase();
+        let target = Self::books_dir().join(format!("{id}.{ext}"));
+        if let Err(e) = fs::create_dir_all(Self::books_dir()).and_then(|_| fs::copy(path, &target))
+        {
+            self.notify(format!("Could not copy book into library: {e}"), true);
+            return false;
+        }
+        let now = model::now_ms();
+        let record = BookRecord {
+            id,
+            title: doc.title.clone(),
+            author: doc.author.clone(),
+            format: format.clone(),
+            file_path: target.to_string_lossy().into_owned(),
+            file_size: fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+            sha256: sha,
+            added_at_ms: now,
+            last_opened_ms: now,
+            chapter_count: doc.chapters.len(),
+            word_count: doc.total_words(),
+            chapter_index: 0,
+            scroll_fraction: 0.0,
+            shelf: "All".to_owned(),
+            bookmarked: false,
+        };
+        self.notify(
+            format!(
+                "Imported '{}' ({}, {} chapters)",
+                doc.title,
+                format,
+                doc.chapters.len()
+            ),
+            false,
+        );
+        self.library.books.insert(0, record);
+        self.save();
+        true
+    }
+
+    fn import_dialog(&mut self) {
+        if let Some(paths) = rfd::FileDialog::new()
+            .add_filter(
+                "Books",
+                &[
+                    "epub", "pdf", "fb2", "cbz", "cbr", "mobi", "azw3", "azw", "djvu", "djv",
+                    "docx", "odt", "rtf", "txt", "md", "html", "htm", "xhtml",
+                ],
+            )
+            .pick_files()
+        {
+            for path in paths {
+                self.import_file(&path);
+            }
+        }
+    }
+
+    fn import_folder_dialog(&mut self) {
+        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+            let mut count = 0;
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file()
+                        && !path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|n| n.starts_with('.'))
+                        && self.import_file(&path)
+                    {
+                        count += 1;
+                    }
+                }
+            }
+            self.notify(format!("Imported {count} new book(s) from folder"), false);
+        }
+    }
+
+    fn open_book(&mut self, book_id: &str) {
+        let Some(book) = self.library.find_by_id(book_id).cloned() else {
+            return;
+        };
+        match parser::parse_document(Path::new(&book.file_path)) {
+            Ok(doc) => {
+                self.active_book_id = Some(book_id.to_owned());
+                self.chapter_index = book.chapter_index.min(doc.chapters.len().saturating_sub(1));
+                self.scroll_fraction = book.scroll_fraction.clamp(0.0, 1.0);
+                self.page_index = 0;
+                self.content_height = 0.0;
+                self.viewport_height = 0.0;
+                self.textures.clear();
+                self.doc = Some(doc);
+                self.screen = Screen::Reader;
+                self.side_panel = SidePanel::Toc;
+                self.pending_scroll = Some(self.scroll_fraction);
+                self.search_results.clear();
+                if let Some(b) = self.library.books.iter_mut().find(|b| b.id == book_id) {
+                    b.last_opened_ms = model::now_ms();
+                }
+                self.save();
+            }
+            Err(e) => self.notify(format!("Could not open '{}': {e}", book.title), true),
+        }
+    }
+
+    fn close_book(&mut self) {
+        self.persist_position();
+        self.speech.stop();
+        self.screen = Screen::Library;
+        self.doc = None;
+        self.active_book_id = None;
+        self.save();
+    }
+
+    fn persist_position(&mut self) {
+        if let Some(id) = &self.active_book_id {
+            if let Some(book) = self.library.books.iter_mut().find(|b| &b.id == id) {
+                book.chapter_index = self.chapter_index;
+                book.scroll_fraction = self.scroll_fraction.clamp(0.0, 1.0);
+                book.last_opened_ms = model::now_ms();
+            }
+        }
+    }
+
+    fn set_chapter(&mut self, index: usize) {
+        let Some(doc) = &self.doc else { return };
+        if index >= doc.chapters.len() {
+            return;
+        }
+        self.persist_position();
+        self.chapter_index = index;
+        self.scroll_fraction = 0.0;
+        self.page_index = 0;
+        self.content_height = 0.0;
+        self.pending_scroll = Some(0.0);
+        self.speech.stop();
+        self.persist_position();
+    }
+
+    fn next_chapter(&mut self) {
+        self.set_chapter(self.chapter_index + 1);
+    }
+
+    fn prev_chapter(&mut self) {
+        self.set_chapter(self.chapter_index.saturating_sub(1));
+    }
+
+    fn overall_progress(&self) -> f32 {
+        let Some(doc) = &self.doc else { return 0.0 };
+        if doc.chapters.len() <= 1 {
+            return self.scroll_fraction.clamp(0.0, 1.0);
+        }
+        compute_progress(self.chapter_index, doc.chapters.len(), self.scroll_fraction)
+    }
+
+    fn run_search(&mut self) {
+        let Some(doc) = &self.doc else { return };
+        let q = self.search_query.trim().to_ascii_lowercase();
+        self.search_results.clear();
+        if q.len() < 2 {
+            return;
+        }
+        for (ci, chapter) in doc.chapters.iter().enumerate() {
+            let plain = &chapter.plain;
+            let lower = plain.to_ascii_lowercase();
+            let count = lower.matches(&q).count();
+            if let Some(at) = lower.find(&q) {
+                let start = plain.floor_char_boundary(at.saturating_sub(60));
+                let end = plain.ceil_char_boundary((at + q.len() + 120).min(plain.len()));
+                let snippet = plain[start..end]
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                self.search_results.push((
+                    ci,
+                    format!(
+                        "{} · {count} match{}",
+                        chapter.title,
+                        if count == 1 { "" } else { "es" }
+                    ),
+                    snippet,
+                ));
+            }
+        }
+    }
+
+    fn jump_to_paragraph(&mut self, chapter: usize, needle: &str) {
+        self.set_chapter(chapter);
+        let Some(doc) = &self.doc else { return };
+        if let Some(ch) = doc.chapters.get(chapter) {
+            let lines: Vec<&str> = ch.plain.lines().collect();
+            let idx = lines
+                .iter()
+                .position(|l| {
+                    l.to_ascii_lowercase()
+                        .contains(&needle.to_ascii_lowercase())
+                })
+                .unwrap_or(0);
+            self.pending_scroll = Some((idx as f32 / lines.len().max(1) as f32).clamp(0.0, 1.0));
+        }
+    }
+
+    fn current_quote(&self) -> String {
+        let Some(doc) = &self.doc else {
+            return String::new();
+        };
+        let Some(ch) = doc.chapters.get(self.chapter_index) else {
+            return String::new();
+        };
+        let paras: Vec<&str> = ch
+            .plain
+            .split("\n\n")
+            .filter(|p| !p.trim().is_empty())
+            .collect();
+        if paras.is_empty() {
+            return ch.title.clone();
+        }
+        let idx = ((self.scroll_fraction * paras.len() as f32) as usize).min(paras.len() - 1);
+        paras[idx].chars().take(320).collect()
+    }
+
+    fn apply_visuals(&self, ctx: &egui::Context) {
+        let p = self.palette();
+        let mut visuals = egui::Visuals::light();
+        visuals.override_text_color = Some(p.text);
+        visuals.panel_fill = p.bg;
+        visuals.window_fill = p.card;
+        visuals.extreme_bg_color = p.surface;
+        visuals.faint_bg_color = p.hairline;
+        visuals.code_bg_color = p.surface;
+        visuals.selection = egui::style::Selection {
+            bg_fill: p.accent_soft,
+            stroke: Stroke::NONE,
+        };
+        visuals.hyperlink_color = p.accent;
+        visuals.widgets.noninteractive.bg_fill = p.surface;
+        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.muted);
+        visuals.widgets.inactive.bg_fill = p.card;
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text);
+        visuals.widgets.hovered.bg_fill = p.accent_soft;
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.accent);
+        visuals.widgets.active.bg_fill = p.accent;
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.bg);
+        visuals.widgets.open.bg_fill = p.accent_soft;
         ctx.set_visuals(visuals);
+    }
+
+    fn texture(
+        &mut self,
+        ctx: &egui::Context,
+        key: &str,
+        data: &parser::ImageData,
+    ) -> Option<TextureHandle> {
+        if let Some(tex) = self.textures.get(key) {
+            return Some(tex.clone());
+        }
+        let size = [data.width as usize, data.height as usize];
+        let pixels: Vec<egui::Color32> = data
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]))
+            .collect();
+        let image = egui::ColorImage { size, pixels };
+        let tex = ctx.load_texture(key.to_owned(), image, egui::TextureOptions::LINEAR);
+        self.textures.insert(key.to_owned(), tex.clone());
+        Some(tex)
     }
 }
 
 impl eframe::App for ReaderApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.apply_theme(ctx);
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Open book").clicked() {
-                    self.open_file();
-                }
-                ui.label("Search:");
-                ui.text_edit_singleline(&mut self.query);
-                ui.separator();
-                ui.label("Theme:");
-                egui::ComboBox::from_id_salt("theme")
-                    .selected_text(format!("{:?}", self.settings.theme))
-                    .show_ui(ui, |ui| {
-                        for t in [
-                            ThemePreset::Paper,
-                            ThemePreset::Sepia,
-                            ThemePreset::Night,
-                            ThemePreset::Amoled,
-                            ThemePreset::EInk,
-                        ] {
-                            ui.selectable_value(&mut self.settings.theme, t, format!("{t:?}"));
-                        }
-                    });
-                ui.label("Layout:");
-                egui::ComboBox::from_id_salt("layout")
-                    .selected_text(format!("{:?}", self.settings.layout))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut self.settings.layout,
-                            LayoutMode::ContinuousScroll,
-                            "ContinuousScroll",
-                        );
-                        ui.selectable_value(
-                            &mut self.settings.layout,
-                            LayoutMode::Paginated,
-                            "Paginated",
-                        );
-                    });
-            });
-            if !self.status.is_empty() {
-                ui.label(&self.status);
+        self.apply_visuals(ctx);
+        self.speech.poll();
+        let elapsed = self.last_tick.elapsed().as_secs();
+        self.last_tick = Instant::now();
+        if self.screen == Screen::Reader {
+            self.library.record_reading_seconds(elapsed);
+            if self.save_timer.elapsed().as_secs() >= 15 {
+                self.persist_position();
+                self.save();
+                self.save_timer = Instant::now();
             }
-        });
+        }
+        self.handle_shortcuts(ctx);
 
-        egui::SidePanel::left("library")
-            .resizable(true)
-            .default_width(260.0)
-            .show(ctx, |ui| {
-                ui.heading("Library");
-                let mut to_open: Option<usize> = None;
-                for (i, b) in self.library.iter().enumerate() {
-                    let selected = self.selected == Some(i);
-                    if ui
-                        .selectable_label(selected, format!("{} ({:?})", b.title, b.format))
-                        .clicked()
-                    {
-                        to_open = Some(i);
-                    }
+        match self.screen {
+            Screen::Library => self.draw_library(ctx),
+            Screen::Reader => self.draw_reader(ctx),
+        }
+        self.draw_overlays(ctx);
+    }
+}
+
+impl ReaderApp {
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        let wants_open = ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::O));
+        if wants_open {
+            self.import_dialog();
+        }
+        if self.screen != Screen::Reader {
+            return;
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+            self.side_panel = SidePanel::Search;
+            ctx.memory_mut(|m| m.request_focus(egui::Id::new("desktop_search_box")));
+        }
+        let typing = ctx.memory(|m| m.focused().is_some());
+        if !typing && !ctx.input(|i| i.modifiers.command) {
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+                if self.library.settings.typography.layout == LayoutMode::Paginated {
+                    self.page_index = self.page_index.saturating_add(1);
+                } else {
+                    self.next_chapter();
                 }
-                if let Some(i) = to_open {
-                    self.selected = Some(i);
-                    if let Some(b) = self.library.get(i) {
-                        if let Ok((_, _, content)) = read_book(&b.path) {
-                            self.content = content;
-                            self.scroll_progress = 0.0;
-                        }
-                    }
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                if self.library.settings.typography.layout == LayoutMode::Paginated {
+                    self.page_index = self.page_index.saturating_sub(1);
+                } else {
+                    self.prev_chapter();
                 }
-            });
+            }
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.note_dialog.is_some() {
+                self.note_dialog = None;
+            } else if self.show_style {
+                self.show_style = false;
+            } else if self.side_panel != SidePanel::None {
+                self.side_panel = SidePanel::None;
+            }
+        }
+        if !typing
+            && ctx.input(|i| {
+                i.modifiers.command
+                    && (i.key_pressed(egui::Key::Equals) || i.key_pressed(egui::Key::Plus))
+            })
+        {
+            self.library.settings.typography.font_size = self
+                .library
+                .settings
+                .typography
+                .font_size
+                .saturating_add(2)
+                .min(36);
+            self.save();
+        }
+        if !typing && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Minus)) {
+            self.library.settings.typography.font_size = self
+                .library
+                .settings
+                .typography
+                .font_size
+                .saturating_sub(2)
+                .max(12);
+            self.save();
+        }
+    }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let words = self.content.split_whitespace().count() as u64;
-            let progress = compute_progress(0, 1, self.scroll_progress);
-            let eta = estimate_remaining_minutes(words, self.scroll_progress, 220);
-            ui.horizontal(|ui| {
-                ui.label(format!("Words: {words}"));
-                ui.label(format!("Progress: {:.0}%", progress * 100.0));
-                if let Some(min) = eta {
-                    ui.label(format!("ETA: {min} min"));
-                }
-                ui.label(format!("Font: {}", self.settings.font_size));
-            });
-            ui.add(egui::Slider::new(&mut self.settings.font_size, 12..=36).text("Font size"));
-            ui.add(
-                egui::Slider::new(&mut self.settings.line_height, 1.0..=2.4).text("Line height"),
-            );
-            ui.separator();
-
-            let text = if self.query.trim().is_empty() {
-                self.content.clone()
-            } else {
-                let q = self.query.to_lowercase();
-                self.content
-                    .lines()
-                    .filter(|l| l.to_lowercase().contains(&q))
-                    .take(400)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-
-            let mut style = (*ctx.style()).clone();
-            style.text_styles.insert(
-                egui::TextStyle::Body,
-                egui::FontId::proportional(self.settings.font_size as f32),
-            );
-            ctx.set_style(style);
-
-            let scroll = egui::ScrollArea::vertical()
-                .auto_shrink([false; 2])
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut text.as_str())
-                            .desired_width(f32::INFINITY)
-                            .frame(false)
-                            .interactive(false),
+    fn draw_overlays(&mut self, ctx: &egui::Context) {
+        if let Some(toast) = &self.toast {
+            if toast.at.elapsed().as_secs() > 6 {
+                self.toast = None;
+                return;
+            }
+            let p = self.palette();
+            egui::TopBottomPanel::bottom("toast_panel").show(ctx, |ui| {
+                ui.add_space(6.0);
+                let color = if toast.is_error { p.warm } else { p.accent };
+                ui.horizontal(|ui| {
+                    ui.colored_label(
+                        color,
+                        RichText::new(if toast.is_error { "✕ " } else { "✓ " }).strong(),
                     );
+                    ui.label(&toast.message);
                 });
-            let max_scroll = (scroll.content_size.y - scroll.inner_rect.height()).max(1.0);
-            self.scroll_progress = compute_progress(0, 1, scroll.state.offset.y / max_scroll);
-        });
-    }
-}
-
-fn read_book(path: &Path) -> Result<(String, BookFormat, String), String> {
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    let format = match ext.as_str() {
-        "txt" => BookFormat::Txt,
-        "md" => BookFormat::Md,
-        "html" | "htm" => BookFormat::Html,
-        "fb2" => BookFormat::Fb2,
-        "epub" => BookFormat::Epub,
-        "pdf" => BookFormat::Pdf,
-        "cbz" => BookFormat::Cbz,
-        "mobi" => BookFormat::Mobi,
-        "azw3" => BookFormat::Azw3,
-        "djvu" => BookFormat::Djvu,
-        _ => BookFormat::Txt,
-    };
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let title = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Untitled")
-        .to_string();
-    let content = match format {
-        BookFormat::Txt | BookFormat::Md => String::from_utf8_lossy(&bytes).into_owned(),
-        BookFormat::Html | BookFormat::Fb2 => strip_tags(&String::from_utf8_lossy(&bytes)),
-        BookFormat::Epub
-        | BookFormat::Pdf
-        | BookFormat::Cbz
-        | BookFormat::Mobi
-        | BookFormat::Azw3
-        | BookFormat::Djvu => {
-            // Safe extraction guard demo: ensure any derived export path stays sandboxed.
-            let _ = safe_archive_destination(Path::new("/tmp/readerex-sandbox"), "preview.txt");
-            format!(
-                "{} loaded ({} bytes).\n\nNative rich rendering for {:?} is available in the Android app; this desktop shell currently provides library management and text/HTML/FB2 reading. Use the Android APK for full {:?} rendering.",
-                title,
-                bytes.len(),
-                format,
-                format
-            )
+                ui.add_space(6.0);
+            });
         }
-    };
-    Ok((title, format, content))
-}
-
-fn strip_tags(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut in_tag = false;
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '<' if !in_tag
-                && chars
-                    .peek()
-                    .is_some_and(|c| c.is_ascii_alphabetic() || *c == '/') =>
-            {
-                in_tag = true;
-            }
-            '<' if !in_tag => out.push('<'),
-            '>' if in_tag => {
-                in_tag = false;
-                out.push('\n');
-            }
-            '>' => out.push('>'),
-            _ if !in_tag => out.push(ch),
-            _ => {}
+        if let Some(book_id) = self.confirm_delete.clone() {
+            let title = self
+                .library
+                .find_by_id(&book_id)
+                .map(|b| b.title.clone())
+                .unwrap_or_default();
+            egui::Window::new("Remove book")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(format!("Remove '{title}' and its notes from your library? The source file is not deleted."));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Remove").clicked() {
+                            if let Some(book) = self.library.books.iter().find(|b| b.id == book_id) {
+                                let _ = fs::remove_file(&book.file_path);
+                            }
+                            self.library.books.retain(|b| b.id != book_id);
+                            self.library.annotations.retain(|a| a.book_id != book_id);
+                            self.save();
+                            self.confirm_delete = None;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.confirm_delete = None;
+                        }
+                    });
+                });
         }
-    }
-    out.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::strip_tags;
-
-    #[test]
-    fn strip_tags_only_breaks_on_closing_tags() {
-        assert_eq!(strip_tags("<p>2 > 1</p>"), "2 > 1");
-        assert_eq!(strip_tags("<p>Alpha</p><p>Beta</p>"), "Alpha\nBeta");
+        if let Some(mut draft) = self.note_dialog.take() {
+            let book_id = self.active_book_id.clone().unwrap_or_default();
+            egui::Window::new("Add highlight or note")
+                .collapsible(false)
+                .resizable(false)
+                .default_width(480.0)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label("Quote");
+                    ui.add(
+                        egui::TextEdit::multiline(&mut draft.quote)
+                            .desired_rows(3)
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.add_space(6.0);
+                    ui.label("Note (optional)");
+                    ui.add(
+                        egui::TextEdit::multiline(&mut draft.note)
+                            .desired_rows(2)
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Style");
+                        for style in ["Highlight", "Underline", "Note", "Bookmark"] {
+                            ui.selectable_value(&mut draft.style, style.to_owned(), style);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Color");
+                        for color in ["amber", "teal", "rose", "ink"] {
+                            ui.selectable_value(&mut draft.color, color.to_owned(), color);
+                        }
+                    });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let save = ui.button("Save").clicked();
+                        let cancel = ui.button("Cancel").clicked();
+                        if save {
+                            if !draft.quote.trim().is_empty() {
+                                self.library.annotations.push(Annotation {
+                                    id: model::make_id(),
+                                    book_id,
+                                    chapter_index: self.chapter_index,
+                                    quote: draft.quote.trim().to_owned(),
+                                    note: draft.note.trim().to_owned(),
+                                    style: draft.style.clone(),
+                                    color: draft.color.clone(),
+                                    created_at_ms: model::now_ms(),
+                                });
+                                self.save();
+                                self.note_dialog = None;
+                            } else {
+                                self.notify("Enter a quote before saving a note.", true);
+                                self.note_dialog = Some(draft);
+                            }
+                        } else if cancel {
+                            self.note_dialog = None;
+                        } else {
+                            self.note_dialog = Some(draft);
+                        }
+                    });
+                });
+        }
     }
 }

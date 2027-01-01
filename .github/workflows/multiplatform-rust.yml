@@ -111,6 +111,53 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Create macOS .app bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/ReaderEX.app"
+          rm -rf "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
+          cp target/release/reader-desktop "$APP/Contents/MacOS/ReaderEX"
+          if [ -f target/release/libreader_core.dylib ]; then
+            cp target/release/libreader_core.dylib "$APP/Contents/Frameworks/"
+          fi
+          otool -L "$APP/Contents/MacOS/ReaderEX" | grep -q libreader_core.dylib && \
+            install_name_tool -change @rpath/libreader_core.dylib @executable_path/../Frameworks/libreader_core.dylib "$APP/Contents/MacOS/ReaderEX" || true
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>ReaderEX</string>
+            <key>CFBundleDisplayName</key><string>ReaderEX</string>
+            <key>CFBundleExecutable</key><string>ReaderEX</string>
+            <key>CFBundleIdentifier</key><string>com.aistudio.readerex</string>
+            <key>CFBundleVersion</key><string>1.0.0</string>
+            <key>CFBundleShortVersionString</key><string>1.0.0</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+          </dict></plist>
+          PLIST
+          printf 'APPL????' > "$APP/Contents/PkgInfo"
+          cp README.md "$APP/Contents/Resources/" 2>/dev/null || true
+          tar -czf readerex-macos-arm64-app.tar.gz -C "$RUNNER_TEMP" ReaderEX.app
+          shasum -a 256 readerex-macos-arm64-app.tar.gz > readerex-macos-arm64-app.tar.gz.sha256
+          ls -lh readerex-macos-arm64-app.tar.gz readerex-macos-arm64-app.tar.gz.sha256
+
+      - name: Upload macOS app bundle
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: readerex-macos-arm64-app
+          path: |
+            readerex-macos-arm64-app.tar.gz
+            readerex-macos-arm64-app.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Check iOS arm64 compilation
         if: matrix.ios_build == true
         run: cargo check --workspace --exclude reader-core-jni --exclude reader-desktop --target aarch64-apple-ios
@@ -160,7 +207,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             LIBRARY_SEARCH_PATHS="$(cd ../.. && pwd)/target/aarch64-apple-ios-sim/release" \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             -derivedDataPath "$RUNNER_TEMP/ios-build" build
           mkdir -p "$RUNNER_TEMP/ios-app"
           cp -R "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphonesimulator/ReaderEX.app" "$RUNNER_TEMP/ios-app/"
@@ -179,5 +226,49 @@ jobs:
           path: |
             readerex-ios-simulator-arm64.tar.gz
             readerex-ios-simulator-arm64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build unsigned iOS IPA (arm64 device, iOS 15+)
+        if: matrix.ios_build == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ensure the device FFI library exists for linking (built earlier in this job).
+          test -f target/aarch64-apple-ios/release/libreaderex_core_ffi.a
+          cd apple/ReaderEX
+          # Reuse generated project; ensure it targets the device SDK/library path.
+          xcodebuild -project ReaderEX.xcodeproj -scheme ReaderEX \
+            -sdk iphoneos -configuration Release \
+            -destination 'generic/platform=iOS' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            LIBRARY_SEARCH_PATHS="$(cd ../.. && pwd)/target/aarch64-apple-ios/release" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            SKIP_INSTALL=NO \
+            -derivedDataPath "$RUNNER_TEMP/ios-device-build" build
+          APP_PATH="$RUNNER_TEMP/ios-device-build/Build/Products/Release-iphoneos/ReaderEX.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          # Ad-hoc sign so the archive is a well-formed IPA that sideloading tools
+          # (Sideloadly / AltStore / Xcode device install) can re-sign with a profile.
+          codesign --force --deep --sign - "$RUNNER_TEMP/ipa/Payload/ReaderEX.app"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "${GITHUB_WORKSPACE}/readerex-ios-arm64-unsigned.ipa" Payload)
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${GITHUB_WORKSPACE}/readerex-ios-arm64-unsigned.ipa" > "${GITHUB_WORKSPACE}/readerex-ios-arm64-unsigned.ipa.sha256"
+          else
+            shasum -a 256 "${GITHUB_WORKSPACE}/readerex-ios-arm64-unsigned.ipa" > "${GITHUB_WORKSPACE}/readerex-ios-arm64-unsigned.ipa.sha256"
+          fi
+          ls -lh "${GITHUB_WORKSPACE}/readerex-ios-arm64-unsigned.ipa" "${GITHUB_WORKSPACE}/readerex-ios-arm64-unsigned.ipa.sha256"
+
+      - name: Upload unsigned iOS IPA
+        if: matrix.ios_build == true
+        uses: actions/upload-artifact@v7
+        with:
+          name: readerex-ios-arm64-unsigned-ipa
+          path: |
+            readerex-ios-arm64-unsigned.ipa
+            readerex-ios-arm64-unsigned.ipa.sha256
           if-no-files-found: error
           retention-days: 30
