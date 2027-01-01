@@ -136,6 +136,8 @@ object ExportManager {
     val salt = Base64.decode(obj.getString("salt"), Base64.NO_WRAP)
     val iv = Base64.decode(obj.getString("iv"), Base64.NO_WRAP)
     val ciphertext = Base64.decode(obj.getString("ciphertext"), Base64.NO_WRAP)
+    require(salt.size >= SALT_LEN) { "Unsupported backup salt length." }
+    require(iv.size == IV_LEN) { "Unsupported backup IV length." }
     val iterations = obj.optInt("iterations", ITERATIONS)
     require(iterations in 10_000..1_000_000) { "Unsupported backup key derivation parameters" }
     val key = deriveKey(passphrase, salt, iterations)

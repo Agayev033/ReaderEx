@@ -274,13 +274,22 @@ fn read_book(path: &Path) -> Result<(String, BookFormat, String), String> {
 fn strip_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut in_tag = false;
-    for ch in input.chars() {
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
         match ch {
-            '<' => in_tag = true,
-            '>' => {
+            '<' if !in_tag
+                && chars
+                    .peek()
+                    .is_some_and(|c| c.is_ascii_alphabetic() || *c == '/') =>
+            {
+                in_tag = true;
+            }
+            '<' if !in_tag => out.push('<'),
+            '>' if in_tag => {
                 in_tag = false;
                 out.push('\n');
             }
+            '>' => out.push('>'),
             _ if !in_tag => out.push(ch),
             _ => {}
         }
@@ -290,4 +299,15 @@ fn strip_tags(input: &str) -> String {
         .filter(|l| !l.is_empty())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_tags;
+
+    #[test]
+    fn strip_tags_only_breaks_on_closing_tags() {
+        assert_eq!(strip_tags("<p>2 > 1</p>"), "2 > 1");
+        assert_eq!(strip_tags("<p>Alpha</p><p>Beta</p>"), "Alpha\nBeta");
+    }
 }

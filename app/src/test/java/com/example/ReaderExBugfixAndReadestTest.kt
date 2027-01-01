@@ -251,4 +251,17 @@ class ReaderExBugfixAndReadestTest {
     assertTrue(runCatching { com.example.data.reader.ExportManager.decryptBackup(lowIter, "secret123") }.isFailure)
     assertTrue(runCatching { com.example.data.reader.ExportManager.decryptBackup(highIter, "secret123") }.isFailure)
   }
+
+  @Test
+  fun exportManager_rejectsInvalidSaltAndIvOnDecrypt() {
+    val encrypted = com.example.data.reader.ExportManager.encryptBackup("""{"books":[]}""", "secret123")
+    val shortSalt = org.json.JSONObject(encrypted).apply {
+      put("salt", android.util.Base64.encodeToString(ByteArray(4), android.util.Base64.NO_WRAP))
+    }.toString()
+    val shortIv = org.json.JSONObject(encrypted).apply {
+      put("iv", android.util.Base64.encodeToString(ByteArray(4), android.util.Base64.NO_WRAP))
+    }.toString()
+    assertTrue(runCatching { com.example.data.reader.ExportManager.decryptBackup(shortSalt, "secret123") }.isFailure)
+    assertTrue(runCatching { com.example.data.reader.ExportManager.decryptBackup(shortIv, "secret123") }.isFailure)
+  }
 }
