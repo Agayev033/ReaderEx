@@ -26,6 +26,7 @@ struct ReaderApp {
     query: String,
     content: String,
     status: String,
+    scroll_progress: f32,
     settings: TypographySettings,
 }
 
@@ -58,6 +59,7 @@ impl ReaderApp {
                     words,
                 };
                 self.content = content;
+                self.scroll_progress = 0.0;
                 self.status = format!(
                     "Opened {} ({:?}, {} words)",
                     entry.title, entry.format, entry.words
@@ -162,6 +164,7 @@ impl eframe::App for ReaderApp {
                     if let Some(b) = self.library.get(i) {
                         if let Ok((_, _, content)) = read_book(&b.path) {
                             self.content = content;
+                            self.scroll_progress = 0.0;
                         }
                     }
                 }
@@ -169,8 +172,8 @@ impl eframe::App for ReaderApp {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             let words = self.content.split_whitespace().count() as u64;
-            let progress = compute_progress(0, 1, if self.content.is_empty() { 0.0 } else { 1.0 });
-            let eta = estimate_remaining_minutes(words, 0.0, 220);
+            let progress = compute_progress(0, 1, self.scroll_progress);
+            let eta = estimate_remaining_minutes(words, self.scroll_progress, 220);
             ui.horizontal(|ui| {
                 ui.label(format!("Words: {words}"));
                 ui.label(format!("Progress: {:.0}%", progress * 100.0));
@@ -204,7 +207,7 @@ impl eframe::App for ReaderApp {
             );
             ctx.set_style(style);
 
-            egui::ScrollArea::vertical()
+            let scroll = egui::ScrollArea::vertical()
                 .auto_shrink([false; 2])
                 .show(ui, |ui| {
                     ui.add(
@@ -214,6 +217,8 @@ impl eframe::App for ReaderApp {
                             .interactive(false),
                     );
                 });
+            let max_scroll = (scroll.content_size.y - scroll.inner_rect.height()).max(1.0);
+            self.scroll_progress = compute_progress(0, 1, scroll.state.offset.y / max_scroll);
         });
     }
 }
