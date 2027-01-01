@@ -1,6 +1,6 @@
 # INSTALLATION.md
 
-> **Status:** Android app compiles and passes 73/73 Robolectric unit tests. The 16-crate Rust workspace passes `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`; all four Android native library workflows pass in GitHub Actions.
+> **Status:** Android app compiles and passes 75/75 Robolectric unit tests. The 16-crate Rust workspace passes `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`; all four Android native library workflows pass in GitHub Actions.
 
 ## Build & Download APK Directly From GitHub Actions
 
@@ -23,7 +23,7 @@ To build a signed release APK (`app-release.apk`) via GitHub Actions:
    - `STORE_PASSWORD` — keystore password
    - `KEY_PASSWORD` — key password (must match `STORE_PASSWORD` for PKCS12 keystores, which `keytool` creates by default; use `-storetype JKS` for distinct passwords)
 3. Either run **Build Android APK** manually with `build_type = release`, or push a version tag (e.g., `git tag v0.1.0 && git push origin v0.1.0`).
-4. Tagged builds (`v*`) automatically create a GitHub Release and attach the compiled `.apk` files, `.sha256` checksums, `readerex-desktop-<platform>.tar.gz` (Linux/Windows/macOS), `readerex-core-<platform>.tar.gz` (Linux/Windows/macOS/iOS), and `readerex-ios-simulator-arm64.tar.gz`.
+4. **Every successful Actions build publishes directly to the [Releases page](https://github.com/Agayev033/ReaderEx/releases)** — no manual release upload needed. Tagged builds (`v*`) create a stable release marked "Latest"; `main` pushes and manual runs create a prerelease tagged `build-<sha>`. Attached files include compiled `.apk` files, `.sha256` checksums, `readerex-desktop-<platform>.tar.gz` (Linux/Windows/macOS), `readerex-core-<platform>.tar.gz` (Linux/Windows/macOS/iOS), and `readerex-ios-simulator-arm64.tar.gz`.
 
 ## Desktop (Linux / Windows / macOS)
 
