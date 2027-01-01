@@ -1,0 +1,25 @@
+name: ReaderEX
+options:
+  bundleIdPrefix: com.aistudio
+  deploymentTarget:
+    iOS: '16.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.9'
+    ENABLE_BITCODE: NO
+targets:
+  ReaderEX:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: include
+        buildPhase: headers
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.aistudio.openreader.vqmkzr
+        INFOPLIST_FILE: Resources/Info.plist
+        HEADER_SEARCH_PATHS: $(SRCROOT)/include
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/../../target/aarch64-apple-ios/release
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Sources/ReaderEX-Bridging-Header.h
+        OTHER_LDFLAGS: -lreaderex_core_ffi

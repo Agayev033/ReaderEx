@@ -119,6 +119,68 @@ class ReaderExAllFeaturesTest {
   }
 
   @Test
+  fun mobiParser_decodesPalmdocLz77OverlappingCopiesAndUtf16Le() {
+    val html = "<html><body><p>ABABAB</p></body></html>"
+    val utf16 = html.toByteArray(Charsets.UTF_16LE)
+    val marker = "ABABAB".toByteArray(Charsets.UTF_16LE)
+    val splitAt = (0..utf16.size - marker.size).first { utf16.copyOfRange(it, it + marker.size).contentEquals(marker) }
+    val literalPrefix = utf16.copyOfRange(0, splitAt + 4) // "<html><body><p>AB" (2 UTF-16 chars "AB")
+    val literalSuffix = utf16.copyOfRange(splitAt + marker.size, utf16.size)
+
+    fun literalRuns(data: ByteArray): ByteArray = ByteArrayOutputStream().apply {
+      var pos = 0
+      while (pos < data.size) {
+        val n = minOf(8, data.size - pos)
+        write(n)
+        write(data, pos, n)
+        pos += n
+      }
+    }.toByteArray()
+
+    // distance = 4 bytes (2 UTF-16 chars), length = 8 bytes -> "AB" x 3, overlapping copy.
+    val pair = (4 shl 3) or (8 - 3)
+    val compressed = literalRuns(literalPrefix) +
+      byteArrayOf(0x80.toByte(), pair.toByte()) +
+      literalRuns(literalSuffix)
+
+    val rec0 = ByteBuffer.allocate(132).order(ByteOrder.BIG_ENDIAN).apply {
+      putShort(1) // PalmDOC LZ77 compression
+      putShort(0)
+      putInt(compressed.size)
+      putShort(1) // 1 text record
+      putShort(4096)
+      putInt(0)
+      put("MOBI".toByteArray(Charsets.US_ASCII))
+      putInt(116)
+      putInt(1200) // UTF-16LE
+    }.array()
+
+    val headerSize = 78 + 2 * 8
+    val rec0Offset = headerSize
+    val rec1Offset = rec0Offset + rec0.size
+    val out = ByteArrayOutputStream()
+    val hdr = ByteArray(78)
+    "Utf16 Mobi Book".toByteArray(Charsets.US_ASCII).copyInto(hdr, 0)
+    ByteBuffer.wrap(hdr).order(ByteOrder.BIG_ENDIAN).putShort(76, 2)
+    out.write(hdr)
+    out.write(
+      ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN).apply {
+        putInt(rec0Offset); putInt(0)
+        putInt(rec1Offset); putInt(0)
+      }.array(),
+    )
+    out.write(rec0)
+    out.write(compressed)
+
+    val parsed = MobiParser.parseBytes(out.toByteArray(), fallbackTitle = "Fallback")
+    assertEquals("Utf16 Mobi Book", parsed.title)
+    assertTrue(
+      "Expected decoded overlapping LZ77 UTF-16LE text, got: ${parsed.chapters.firstOrNull()?.plainText}",
+      parsed.chapters.any { it.plainText.contains("ABABAB") },
+    )
+  }
+
+  @Test
   fun djvuParser_extractsEmbeddedTxtChunks() {
     val textPayload = "Salama Azarbeycan from DjVu text layer."
     val txtBytes = textPayload.toByteArray(Charsets.UTF_8)

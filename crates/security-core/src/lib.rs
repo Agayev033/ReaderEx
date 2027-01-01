@@ -26,7 +26,10 @@ pub enum SecurityError {
 }
 
 /// Validates that an archive entry path stays strictly inside `sandbox_root`.
-pub fn safe_archive_destination(sandbox_root: &Path, entry_name: &str) -> Result<PathBuf, SecurityError> {
+pub fn safe_archive_destination(
+    sandbox_root: &Path,
+    entry_name: &str,
+) -> Result<PathBuf, SecurityError> {
     if entry_name.contains('\0') {
         return Err(SecurityError::UnsafeArchivePath(entry_name.to_owned()));
     }
@@ -63,7 +66,11 @@ pub struct AuditRecord {
 }
 
 /// Ensures book content never leaves the device without explicit permission.
-pub fn enforce_consent(provider_id: &str, is_local: bool, user_consented: bool) -> Result<(), SecurityError> {
+pub fn enforce_consent(
+    provider_id: &str,
+    is_local: bool,
+    user_consented: bool,
+) -> Result<(), SecurityError> {
     if is_local || user_consented {
         Ok(())
     } else {
@@ -78,7 +85,8 @@ pub fn redact_secret(secret: &str) -> String {
     if secret.len() <= 6 {
         return "••••••".to_owned();
     }
-    let suffix = &secret[secret.len() - 4..];
+    let char_count = secret.chars().count();
+    let suffix: String = secret.chars().skip(char_count.saturating_sub(4)).collect();
     format!("••••{suffix}")
 }
 
@@ -102,5 +110,11 @@ mod tests {
         assert!(enforce_consent("ollama-local", true, false).is_ok());
         assert!(enforce_consent("claude", false, false).is_err());
         assert!(enforce_consent("claude", false, true).is_ok());
+    }
+
+    #[test]
+    fn redacts_multibyte_secrets_without_panicking() {
+        assert_eq!(redact_secret("abc"), "••••••");
+        assert_eq!(redact_secret("süper-çış"), "••••-çış");
     }
 }

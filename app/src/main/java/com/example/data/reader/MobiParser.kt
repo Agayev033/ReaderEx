@@ -119,7 +119,10 @@ object MobiParser {
       val chunk = when (compression) {
         17480 -> decodeText(rec, 0, rec.size, encoding)
         0 -> decodeText(rec, 0, rec.size, encoding)
-        else -> decodePalmDoc(rec).toString(CP1252)
+        else -> {
+          val inflated = decodePalmDoc(rec)
+          decodeText(inflated, 0, inflated.size, encoding)
+        }
       }
       rawBuilder.append(chunk)
     }
@@ -142,11 +145,21 @@ object MobiParser {
   private fun decodeText(bytes: ByteArray, offset: Int, length: Int, encoding: Int): String {
     if (length <= 0 || offset + length > bytes.size) return ""
     val slice = bytes.copyOfRange(offset, offset + length)
-    val clean = slice.dropLastWhile { it == 0.toByte() }.toByteArray()
+    val utf16be = slice.size >= 2 && slice[0] == 0xFE.toByte() && slice[1] == 0xFF.toByte()
+    val utf16le = slice.size >= 2 && slice[0] == 0xFF.toByte() && slice[1] == 0xFE.toByte()
+    val utf8Bom = slice.size >= 3 && slice[0] == 0xEF.toByte() && slice[1] == 0xBB.toByte() && slice[2] == 0xBF.toByte()
+    val isUtf16 = encoding == 1200 || utf16be || utf16le
+    var end = slice.size
+    if (isUtf16) {
+      while (end >= 2 && slice[end - 1] == 0.toByte() && slice[end - 2] == 0.toByte()) end -= 2
+    } else {
+      while (end > 0 && slice[end - 1] == 0.toByte()) end--
+    }
+    val clean = slice.copyOfRange(0, end)
     val charset = when {
-      encoding == 65001 || (clean.size >= 3 && clean[0] == 0xEF.toByte() && clean[1] == 0xBB.toByte() && clean[2] == 0xBF.toByte()) -> Charsets.UTF_8
-      encoding == 1200 || (clean.size >= 2 && clean[0] == 0xFE.toByte() && clean[1] == 0xFF.toByte()) -> UTF_16BE
-      encoding == 1200 || (clean.size >= 2 && clean[0] == 0xFF.toByte() && clean[1] == 0xFE.toByte()) -> UTF_16LE
+      encoding == 65001 || utf8Bom -> Charsets.UTF_8
+      utf16be -> UTF_16BE
+      encoding == 1200 || utf16le -> UTF_16LE
       else -> CP1252
     }
     val text = String(clean, charset)
@@ -170,13 +183,18 @@ object MobiParser {
         c <= 0xBF -> {
           if (i >= src.size) break
           val b2 = src[i++].toInt() and 0xFF
-          val distance = ((c and 0x3F) shl 8) or b2
-          val length = ((c shr 6) and 0x03) + 3
+          // 14 bits below the `10` prefix: 11-bit distance + 3-bit (length - 3).
+          val pair = ((c shl 8) or b2) and 0x3FFF
+          val distance = pair shr 3
+          val length = (pair and 0x07) + 3
           if (distance <= 0 || distance > out.size()) {
             repeat(length) { out.write(32) }
           } else {
+            // PalmDOC LZ77 copies a sliding window with `distance` bytes of lag;
+            // overlapping copies (length > distance) repeat that window periodically.
+            val start = out.size() - distance
             val history = out.toByteArray()
-            repeat(length) { out.write(history[history.size - distance].toInt() and 0xFF) }
+            repeat(length) { out.write(history[start + (it % distance)].toInt() and 0xFF) }
           }
         }
         else -> {
@@ -247,7 +265,7 @@ object MobiParser {
   }
 
   private fun readU16(bytes: ByteArray, offset: Int): Int =
-    (bytes[offset].toInt() and 0xFF shl 8) or (bytes[offset + 1].toInt() and 0xFF)
+    ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
 
   private fun readU32(bytes: ByteArray, offset: Int): Long =
     ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL

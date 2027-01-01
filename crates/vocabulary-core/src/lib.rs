@@ -26,28 +26,33 @@ pub struct CardSchedule {
 /// Quality scale: `0` = Again, `3` = Hard, `4` = Good, `5` = Easy.
 pub fn compute_next_sm2(current: &CardSchedule, quality: u8, now_ms: u64) -> CardSchedule {
     let q = quality.min(5);
+    let ease = if current.ease_factor.is_finite() {
+        current.ease_factor.clamp(MIN_EASE_FACTOR, 10.0)
+    } else {
+        2.5
+    };
     let (new_reps, new_interval) = if q < 3 {
         (0, 1)
     } else {
-        let reps = current.repetitions + 1;
+        let reps = current.repetitions.saturating_add(1);
         let interval = match reps {
             1 => 1,
             2 => 6,
-            _ => ((current.interval_days as f32) * current.ease_factor)
+            _ => ((current.interval_days as f32) * ease)
                 .round()
-                .max(1.0) as u32,
+                .clamp(1.0, u32::MAX as f32) as u32,
         };
         (reps, interval)
     };
     let diff = f32::from(5 - q);
     let ef_delta = 0.1 - diff * (0.08 + diff * 0.02);
-    let new_ef = (current.ease_factor + ef_delta).max(MIN_EASE_FACTOR);
+    let new_ef = (ease + ef_delta).max(MIN_EASE_FACTOR);
 
     CardSchedule {
         repetitions: new_reps,
         interval_days: new_interval,
         ease_factor: new_ef,
-        next_review_ms: now_ms.saturating_add(u64::from(new_interval) * DAY_MS),
+        next_review_ms: now_ms.saturating_add(u64::from(new_interval).saturating_mul(DAY_MS)),
     }
 }
 

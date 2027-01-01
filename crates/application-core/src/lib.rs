@@ -30,7 +30,11 @@ pub enum SpoilerMode {
 }
 
 /// Computes the maximum allowed spine index for spoiler-safe retrieval.
-pub fn max_allowed_spine_index(mode: SpoilerMode, current_chapter: i64, total_chapters: i64) -> i64 {
+pub fn max_allowed_spine_index(
+    mode: SpoilerMode,
+    current_chapter: i64,
+    total_chapters: i64,
+) -> i64 {
     match mode {
         SpoilerMode::CurrentPosition | SpoilerMode::CurrentChapter => current_chapter.max(0),
         SpoilerMode::EntireBook => (total_chapters - 1).max(0),

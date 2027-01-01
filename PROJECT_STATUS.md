@@ -1,8 +1,8 @@
 # PROJECT_STATUS.md
 
-**Last Updated:** 2026-12-31  
+**Last Updated:** 2027-01-01
 **App Name:** `ReaderEX` (`com.aistudio.openreader.vqmkzr` — package ID kept unchanged for install compatibility)  
-**Approved Architecture:** Option A (Rust-first core + UniFFI + native Android Kotlin/Compose shell, `pdfium-render` + Android `PdfRenderer`, `rusqlite`+FTS5+`sqlite-vec`, `llama.cpp`, OpenCode dual-mode)
+**Approved Architecture:** Option A (Rust-first core + UniFFI + native Android Kotlin/Compose shell, `pdfium-render` + Android `PdfRenderer`, `rusqlite`+FTS5+`sqlite-vec`, `llama.cpp`, OpenCode dual-mode); ADR-009 desktop (`eframe`/egui) + iOS (SwiftUI + C ABI staticlib) shells sharing the Rust core
 
 ---
 
@@ -11,7 +11,7 @@
 | Component | Status | Notes |
 |---|---|---|
 | Phase 0 Documentation (21 Markdown files) | Completed & Approved | Updated with approved ADRs on 2026-12-21. |
-| Phase 1–5 Rust Workspace (`/Cargo.toml`, `/crates/*`, CI) | Implemented *(Not compiled locally)* | 13 crates + `uniffi` glue + JNI C/C++ bridge (`native/readerex_llama/`). `rustc`/`cargo`/NDK not installed in container; built via GitHub Actions. |
+| Phase 1–5 Rust Workspace (`/Cargo.toml`, `/crates/*`, CI) | Compiled & Tested | 16 crates (including `reader-desktop` and `reader-core-ffi`) + `uniffi` glue + JNI C/C++ bridge (`native/readerex_llama/`). `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo build --workspace --release` pass locally. |
 | Android Core Database (Room v4) | Compiled & Tested (DAOs + Migrations) | 12 entities (including `notebooks`) with lossless `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `ReaderRepository`, `Sm2Scheduler`. |
 | Document Formats & OPDS (`MobiParser`, `DjvuParser`, `OpdsClient`) | Compiled & Unit-tested (EPUB, FB2, CBZ, MOBI, AZW3, DjVu, OPDS) | Supports `.epub`, `.pdf`, `.fb2`, `.cbz`, `.mobi`, `.azw3`, `.djvu`, `.txt`, `.md`, `.html`; OPDS OpenSearch + facets + Calibre-Web Basic Auth + 5-directory preset catalog. |
 | Parallel Split Reader, Notebooks, Ink, Quote PNG & Web Lookup | Compiled & Unit-tested | Up to 4-pane `ParallelReaderScreen`, auto-saving Markdown + stylus ink notebooks, 1080×1350 PNG quote card share, Wiktionary & Wikipedia HTTPS lookups. |
@@ -35,8 +35,17 @@
 - **Release signing & README:** `README.md` refreshed with current status/features/CI/release instructions; generated an `upload`-alias Android keystore (PKCS12) and configured `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` repository secrets so tagged (`v*`) builds publish a signed `app-release.apk` + `.sha256` to the GitHub Releases page. `*.jks` added to `.gitignore`.
 - **Verified release pipeline:** Tagged (`v*`) `android-apk.yml` builds all four native libraries, 73/73 Robolectric tests, a signed `app-release.apk`, and calls `multiplatform-rust.yml` to package Linux/Windows/macOS/iOS Rust core archives; `publish-release` attaches all `.apk`, `.tar.gz`, and `.sha256` files to the GitHub Release.
 
+## Cross-Platform Shells & Bug Fixes (2027-01-01)
+- **Fixed Windows release packaging:** `multiplatform-rust.yml` now copies `target/release/reader_core.dll` (the cdylib name from `crates/reader-core-jni/Cargo.toml` is `reader_core`) with a fallback to `reader_core_jni.dll`, resolving the `cp: cannot stat 'target/release/reader_core_jni.dll'` failure that blocked release attachment.
+- **Fixed Android native artifact selection:** `android-apk.yml` now downloads only the four `arm64-v8a` native artifacts when populating `jniLibs`, so host desktop `libreader_core.so` (x86_64/arm64 macOS) cannot leak into the Android APK.
+- **Fixed `MobiParser` PalmDOC LZ77 decoding:** corrected the 14-bit distance/length pair layout (`11-bit distance`, `3-bit length + 3`), implemented overlapping sliding-window copies instead of repeating one byte, honored MOBI `encoding` (UTF-16LE / UTF-8 / CP1252) for compressed records, and added a Robolectric regression test (`mobiParser_decodesPalmdocLz77OverlappingCopiesAndUtf16Le`).
+- **Hardened Rust core:** `security-core::redact_secret` no longer panics on multi-byte UTF-8 secrets; `vocabulary-core::compute_next_sm2` clamps non-finite/extreme ease factors and uses saturating arithmetic.
+- **Desktop shell (`crates/reader-desktop`):** eframe/egui app on Linux/Windows/macOS using `reader-core`, `stats-core`, and `security-core`; packaged as `readerex-desktop-<platform>.tar.gz` + `.sha256`.
+- **iOS shell (`apple/ReaderEX`, `crates/reader-core-ffi`):** C ABI `staticlib` + SwiftUI app (`project.yml`, `Info.plist`, bridging header, `ReaderBridge.swift`, `ContentView.swift`) with scroll progress & ETA from the Rust core; packaged as `readerex-core-ios-arm64.tar.gz` and `readerex-ios-simulator-arm64.tar.gz`.
+
 ## Remaining External Setup & Known Limitations
-1. Run GitHub Actions (`rust-android-ndk.yml`, `llama-cpp-android.yml`) and place compiled `.so` libraries into `app/src/main/jniLibs/arm64-v8a/` so embedded in-app `llama.cpp` runs without an external local server.
+1. Place compiled `.so` libraries into `app/src/main/jniLibs/arm64-v8a/` so embedded in-app `llama.cpp` runs without an external local server.
 2. Provide user credentials/OAuth Client IDs in Settings / `.env` when using Google Drive, OneDrive, S3/R2, KOReader, or cloud AI/TTS providers.
 3. Image-only scanned DjVu pages without embedded `TXTa` text chunks still require external conversion or `libdjvulibre` native rendering.
-4. Build Desktop/iOS UI shells externally and verify Android APK features on a physical device or streaming emulator.
+4. Desktop/iOS shells cover library/TXT/MD/HTML/FB2 reading, search, themes, typography, and progress/ETA; rich formats (EPUB/PDF/CBZ/MOBI/DjVu), local GGUF, TTS, and cloud sync remain Android-only. iOS device signing requires a user Apple Developer team; the CI builds the unsigned arm64 simulator `.app`.
+5. Verify Android APK and desktop/iOS binaries on real devices/hosts.

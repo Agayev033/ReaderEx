@@ -1,0 +1,24 @@
+[package]
+name = "reader-core-ffi"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "readerex_core_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+application-core = { path = "../application-core" }
+reader-core = { path = "../reader-core" }
+stats-core = { path = "../stats-core" }
+vocabulary-core = { path = "../vocabulary-core" }
+
+# FFI boundary crate: exporting C ABI symbols requires `#[unsafe(no_mangle)]`,
+# which Rust's `unsafe_code` lint also covers. No `unsafe` blocks are used.
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = "warn"

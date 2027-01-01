@@ -53,4 +53,6 @@
 - [x] Add Local/Cloud Neural TTS (`Kokoro`/`Piper`/OpenAI/Azure), Parakeet/Whisper ASR dictation, Android Auto `ReaderMediaBrowserService`, PNG Quote Card sharing, and auto-saving Notebooks/stylus ink.
 - [x] Add 15 direct-download Hugging Face GGUF models with Android hardware spec profiler + `#1 Recommended` tier picker + 1-tap AI provider activation.
 - [x] Add 24 default languages (`tr`, `az`, `ru`, `en` essential + top global languages) and 28 directly downloadable internet Anki decks with `.apkg` SQLite import support.
-- [ ] Build Desktop/iOS UI shells externally and verify release APKs on a real Android device.
+- [x] Implement Desktop (`crates/reader-desktop`, eframe/egui) and iOS (`apple/ReaderEX` SwiftUI + `crates/reader-core-ffi` C ABI) UI shells sharing the Rust core; package them in `multiplatform-rust.yml` and attach to tagged releases (ADR-009).
+- [x] Fix PalmDOC LZ77 distance/length decoding, overlapping copies, and MOBI character encoding in `MobiParser.kt`; fix multi-byte secret redaction and SM-2 overflow hardening in Rust core.
+- [ ] Verify the new release pipeline (`v1.0.1`) attaches signed APKs, desktop archives, iOS core/simulator archives, and checksums; verify binaries on real devices/hosts.

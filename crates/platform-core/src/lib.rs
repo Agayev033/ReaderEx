@@ -32,7 +32,13 @@ pub trait SecretStore: Send + Sync {
 /// Abstracts platform text-to-speech engines (`TextToSpeech`, WinRT, speech-dispatcher, AVFoundation).
 pub trait TtsEngine: Send + Sync {
     /// Speaks text at the given rate (1.0 = normal) and pitch (1.0 = normal).
-    fn speak(&self, text: &str, language_tag: &str, rate: f32, pitch: f32) -> Result<(), PlatformError>;
+    fn speak(
+        &self,
+        text: &str,
+        language_tag: &str,
+        rate: f32,
+        pitch: f32,
+    ) -> Result<(), PlatformError>;
     /// Stops active narration.
     fn stop(&self) -> Result<(), PlatformError>;
 }

@@ -77,7 +77,11 @@ pub fn parse_gguf_header<R: Read>(reader: &mut R) -> Result<GgufHeader, ModelErr
 
 /// Estimates runtime RAM footprint for a GGUF file given context length and total device RAM.
 /// Reserves ~3.5 GB headroom for OS + WebView + SQLite on mobile targets.
-pub fn estimate_memory(file_size_bytes: u64, context_length: u32, device_total_ram_mb: u64) -> MemoryEstimate {
+pub fn estimate_memory(
+    file_size_bytes: u64,
+    context_length: u32,
+    device_total_ram_mb: u64,
+) -> MemoryEstimate {
     let file_size_mb = file_size_bytes / (1024 * 1024);
     let kv_overhead_mb = ((context_length as u64) * 192) / 1024; // ~0.18 MB/tok conservative upper bound
     let overhead_mb = 512 + kv_overhead_mb;

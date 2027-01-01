@@ -1,0 +1,15 @@
+[package]
+name = "reader-desktop"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+reader-core = { path = "../reader-core" }
+security-core = { path = "../security-core" }
+stats-core = { path = "../stats-core" }
+eframe = { version = "0.31", default-features = true }
+rfd = "0.15"
+
+[lints]
+workspace = true

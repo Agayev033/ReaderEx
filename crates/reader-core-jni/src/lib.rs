@@ -50,13 +50,9 @@ pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeEstimateRemain
     if total_words <= 0 {
         return -1;
     }
-    stats_core::estimate_remaining_minutes(
-        total_words as u64,
-        progress_fraction,
-        wpm.max(0) as u32,
-    )
-    .map(|m| m as i64)
-    .unwrap_or(-1)
+    stats_core::estimate_remaining_minutes(total_words as u64, progress_fraction, wpm.max(0) as u32)
+        .map(|m| m as i64)
+        .unwrap_or(-1)
 }
 
 /// Computes the next SM-2 interval in days via `vocabulary_core::compute_next_sm2`.
@@ -99,7 +95,11 @@ pub extern "C" fn Java_com_example_data_rust_RustCoreBridge_nativeEstimateModelM
         device_total_ram_mb.max(0) as u64,
     );
     let mb = est.estimated_total_mb as i64;
-    if est.fits_comfortably { mb } else { -mb }
+    if est.fits_comfortably {
+        mb
+    } else {
+        -mb
+    }
 }
 
 /// Checks cloud transmission consent policy via `security_core::enforce_consent`.

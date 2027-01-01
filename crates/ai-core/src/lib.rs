@@ -80,7 +80,12 @@ pub trait LocalInferenceBackend: Send + Sync {
     /// Unloads the active model and releases native memory.
     fn unload_model(&self);
     /// Generates text completion for a prompt.
-    fn complete(&self, system: &str, prompt: &str, params: &GenerationParams) -> Result<String, AiError>;
+    fn complete(
+        &self,
+        system: &str,
+        prompt: &str,
+        params: &GenerationParams,
+    ) -> Result<String, AiError>;
 }
 
 /// Swappable embedding backend trait for local RAG.

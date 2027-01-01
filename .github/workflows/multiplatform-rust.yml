@@ -1,4 +1,4 @@
-name: Multiplatform Rust Core Check & Package (Linux / Windows / macOS / iOS)
+name: Multiplatform Rust Core & Desktop App (Linux / Windows / macOS / iOS)
 
 on:
   workflow_call:
@@ -11,7 +11,7 @@ jobs:
   rust-matrix:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -33,10 +33,16 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      - name: Install Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.ios_build && 'aarch64-apple-ios' || '' }}
+          targets: ${{ matrix.ios_build && 'aarch64-apple-ios,aarch64-apple-ios-sim' || '' }}
 
       - name: Run Rust workspace unit tests
         run: cargo test --workspace
@@ -44,28 +50,48 @@ jobs:
       - name: Build Rust workspace (release)
         run: cargo build --workspace --release
 
-      - name: Package Rust core libraries
+      - name: Package Rust core libraries and desktop app
         shell: bash
         env:
           ARCHIVE: readerex-core-${{ matrix.artifact }}.tar.gz
+          DESKTOP_ARCHIVE: readerex-desktop-${{ matrix.artifact }}.tar.gz
         run: |
           set -euo pipefail
           mkdir -p package
           cp target/release/*.rlib package/ 2>/dev/null || true
           case "${RUNNER_OS}" in
-            Linux)   cp target/release/libreader_core.so package/ ;;
-            Windows) cp target/release/reader_core_jni.dll package/ ;;
-            macOS)   cp target/release/libreader_core.dylib package/ ;;
+            Linux)
+              cp target/release/libreader_core.so package/
+              cp target/release/reader-desktop package/
+              ;;
+            Windows)
+              cp target/release/reader_core.dll package/ 2>/dev/null \
+                || cp target/release/reader_core_jni.dll package/
+              cp target/release/reader-desktop.exe package/
+              ;;
+            macOS)
+              cp target/release/libreader_core.dylib package/
+              cp target/release/reader-desktop package/
+              ;;
           esac
           tar -czf "${ARCHIVE}" -C package .
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
-          else
-            shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256"
-          fi
-          ls -lh "${ARCHIVE}" "${ARCHIVE}.sha256"
+          mkdir -p desktop-package
+          case "${RUNNER_OS}" in
+            Windows) cp target/release/reader-desktop.exe desktop-package/ ;;
+            *)       cp target/release/reader-desktop desktop-package/ ;;
+          esac
+          cp README.md desktop-package/ 2>/dev/null || true
+          tar -czf "${DESKTOP_ARCHIVE}" -C desktop-package .
+          for f in "${ARCHIVE}" "${DESKTOP_ARCHIVE}"; do
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "${f}" > "${f}.sha256"
+            else
+              shasum -a 256 "${f}" > "${f}.sha256"
+            fi
+            ls -lh "${f}" "${f}.sha256"
+          done
 
-      - name: Upload Rust core archive
+      - name: Upload core and desktop archives
         uses: actions/upload-artifact@v7
         with:
           name: readerex-core-${{ matrix.artifact }}
@@ -75,9 +101,19 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload desktop app archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: readerex-desktop-${{ matrix.artifact }}
+          path: |
+            readerex-desktop-${{ matrix.artifact }}.tar.gz
+            readerex-desktop-${{ matrix.artifact }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Check iOS arm64 compilation
         if: matrix.ios_build == true
-        run: cargo check --workspace --target aarch64-apple-ios
+        run: cargo check --workspace --exclude reader-core-jni --exclude reader-desktop --target aarch64-apple-ios
 
       - name: Build and package iOS arm64 Rust core libraries
         if: matrix.ios_build == true
@@ -86,9 +122,11 @@ jobs:
           ARCHIVE: readerex-core-ios-arm64.tar.gz
         run: |
           set -euo pipefail
-          cargo build --workspace --exclude reader-core-jni --release --target aarch64-apple-ios
+          cargo build --workspace --exclude reader-core-jni --exclude reader-desktop --release --target aarch64-apple-ios
           mkdir -p package-ios
           cp target/aarch64-apple-ios/release/*.rlib package-ios/
+          cp target/aarch64-apple-ios/release/libreaderex_core_ffi.a package-ios/
+          cp apple/ReaderEX/include/readerex.h package-ios/
           tar -czf "${ARCHIVE}" -C package-ios .
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
@@ -105,5 +143,39 @@ jobs:
           path: |
             readerex-core-ios-arm64.tar.gz
             readerex-core-ios-arm64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build iOS SwiftUI simulator app
+        if: matrix.ios_build == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build -p reader-core-ffi --release --target aarch64-apple-ios-sim
+          brew install xcodegen
+          cd apple/ReaderEX
+          xcodegen generate
+          xcodebuild -project ReaderEX.xcodeproj -scheme ReaderEX \
+            -sdk iphonesimulator -configuration Debug \
+            LIBRARY_SEARCH_PATHS="$(cd ../.. && pwd)/target/aarch64-apple-ios-sim/release" \
+            CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" build
+          mkdir -p "$RUNNER_TEMP/ios-app"
+          cp -R "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphonesimulator/ReaderEX.app" "$RUNNER_TEMP/ios-app/"
+          tar -czf "${GITHUB_WORKSPACE}/readerex-ios-simulator-arm64.tar.gz" -C "$RUNNER_TEMP/ios-app" ReaderEX.app
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${GITHUB_WORKSPACE}/readerex-ios-simulator-arm64.tar.gz" > "${GITHUB_WORKSPACE}/readerex-ios-simulator-arm64.tar.gz.sha256"
+          else
+            shasum -a 256 "${GITHUB_WORKSPACE}/readerex-ios-simulator-arm64.tar.gz" > "${GITHUB_WORKSPACE}/readerex-ios-simulator-arm64.tar.gz.sha256"
+          fi
+
+      - name: Upload iOS simulator app archive
+        if: matrix.ios_build == true
+        uses: actions/upload-artifact@v7
+        with:
+          name: readerex-ios-simulator-arm64
+          path: |
+            readerex-ios-simulator-arm64.tar.gz
+            readerex-ios-simulator-arm64.tar.gz.sha256
           if-no-files-found: error
           retention-days: 30

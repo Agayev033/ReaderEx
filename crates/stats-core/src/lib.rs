@@ -38,7 +38,11 @@ pub fn calculate_streak_days(sessions: &[SessionSample], today_epoch: i64) -> u3
 }
 
 /// Estimates remaining reading minutes given word count, progress fraction `[0.0, 1.0]`, and reading speed (WPM).
-pub fn estimate_remaining_minutes(total_words: u64, progress_fraction: f32, wpm: u32) -> Option<u64> {
+pub fn estimate_remaining_minutes(
+    total_words: u64,
+    progress_fraction: f32,
+    wpm: u32,
+) -> Option<u64> {
     if total_words == 0 || progress_fraction >= 0.999 {
         return None;
     }
@@ -58,10 +62,22 @@ mod tests {
     #[test]
     fn streak_handles_today_and_yesterday_grace() {
         let samples = vec![
-            SessionSample { day_epoch: 100, duration_seconds: 120 },
-            SessionSample { day_epoch: 99, duration_seconds: 300 },
-            SessionSample { day_epoch: 98, duration_seconds: 60 },
-            SessionSample { day_epoch: 96, duration_seconds: 90 },
+            SessionSample {
+                day_epoch: 100,
+                duration_seconds: 120,
+            },
+            SessionSample {
+                day_epoch: 99,
+                duration_seconds: 300,
+            },
+            SessionSample {
+                day_epoch: 98,
+                duration_seconds: 60,
+            },
+            SessionSample {
+                day_epoch: 96,
+                duration_seconds: 90,
+            },
         ];
         assert_eq!(calculate_streak_days(&samples, 100), 3);
         assert_eq!(calculate_streak_days(&samples, 101), 3);

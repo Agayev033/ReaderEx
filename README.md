@@ -1,13 +1,15 @@
 # ReaderEX
 
-An offline-first, privacy-respecting, Rust-first AI reading ecosystem for Android, licensed under **AGPL-3.0-or-later** (inherited from [readest/readest](https://github.com/readest/readest)).
+An offline-first, privacy-respecting, Rust-first AI reading ecosystem for Android, Linux, Windows, macOS, and iOS, licensed under **AGPL-3.0-or-later** (inherited from [readest/readest](https://github.com/readest/readest)).
 
-> **Status:** Android app builds and passes **73/73 Robolectric unit tests**. The 13-crate Rust workspace passes `clippy -D warnings` and `cargo test`. All four Android native library workflows (`libreader_core.so`, `libllama.so` + Vulkan, `libsherpa-onnx-jni.so`, `libdjvulibre.so`) build end-to-end in GitHub Actions. See `PROJECT_STATUS.md` for the full verification matrix.
+> **Status:** Android app builds and passes **73/73 Robolectric unit tests**. The 16-crate Rust workspace passes `clippy -D warnings` and `cargo test`. All four Android native library workflows (`libreader_core.so`, `libllama.so` + Vulkan, `libsherpa-onnx-jni.so`, `libdjvulibre.so`) build end-to-end in GitHub Actions. Native desktop (`eframe`/egui) and iOS SwiftUI shells share the Rust core via FFI. See `PROJECT_STATUS.md` for the full verification matrix.
 
 ## Downloads
 
 - **Signed release APK + SHA-256:** [Latest Release](https://github.com/Agayev033/ReaderEx/releases/latest) — `app-release.apk` (signed with the `upload` key) plus `.sha256`, produced automatically from version tags (`v*`), with all four native `arm64-v8a` libraries bundled. `app-debug.apk` is included as well.
-- **Linux / Windows / macOS / iOS Rust core archives:** attached to the same Release as `readerex-core-<platform>.tar.gz` + `.sha256` (`linux-x86_64`, `windows-x86_64`, `macos-arm64`, `ios-arm64`), containing the compiled Rust core libraries and platform native library (`libreader_core.so`, `reader_core_jni.dll`, or `libreader_core.dylib`) where applicable.
+- **Desktop app (Linux / Windows / macOS):** `readerex-desktop-<platform>.tar.gz` + `.sha256` (`linux-x86_64`, `windows-x86_64`, `macos-arm64`), containing the native `reader-desktop` executable built on the shared Rust core (library management, TXT/MD/HTML/FB2 reading, search, themes, typography, reading progress/ETA). Requires GTK 3 on Linux; no runtime dependencies on Windows/macOS.
+- **iOS app:** `readerex-ios-simulator-arm64.tar.gz` + `.sha256` (SwiftUI `ReaderEX.app` for the iOS arm64 simulator), plus `readerex-core-ios-arm64.tar.gz` containing `libreaderex_core_ffi.a` and `readerex.h` for Xcode device builds (`apple/ReaderEX/project.yml`).
+- **Linux / Windows / macOS / iOS Rust core archives:** `readerex-core-<platform>.tar.gz` + `.sha256` (`linux-x86_64`, `windows-x86_64`, `macos-arm64`, `ios-arm64`), containing the compiled Rust core libraries and platform native library (`libreader_core.so`, `reader_core_jni.dll`, or `libreader_core.dylib`) where applicable.
 - **Debug APK (no signing required):** [Build Android APK workflow](https://github.com/Agayev033/ReaderEx/actions/workflows/android-apk.yml) → **Run workflow** → download the `readerex-debug-apk` artifact.
 - Installation instructions and local build prerequisites: `INSTALLATION.md`.
 
@@ -26,7 +28,7 @@ An offline-first, privacy-respecting, Rust-first AI reading ecosystem for Androi
 |---|---|
 | `ci.yml` | `cargo fmt --check` (advisory), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` |
 | `android-apk.yml` | Native `arm64-v8a` `.so` builds, Debug APK, signed Release APK, 73 Robolectric tests, GitHub Release on `v*` tags |
-| `multiplatform-rust.yml` | Rust workspace tests & release build on Linux, Windows, macOS + iOS arm64 check |
+| `multiplatform-rust.yml` | Rust workspace tests & release build, `reader-desktop` app archive, and iOS arm64 core + SwiftUI simulator app build |
 | `rust-android-ndk.yml`, `llama-cpp-android.yml`, `sherpa-onnx-android.yml`, `djvulibre-android.yml` | Cross-compiled Android native libraries with SHA-256 checksums |
 
 ## Release Signing (Maintainers)

@@ -50,3 +50,14 @@ All Phase 0 Architecture Decision Records were **Approved** on 2026-12-21 ("do e
 - **Context:** Restoring the 9 missing Kotlin classes referenced by `MainActivity`, UI screens, and tests required defining network and file-parsing contracts already implied by `OpdsUrlPolicy`, `ArchiveSanitizer`, and `network_security_config.xml`.
 - **Decision:** Keep all remote traffic either public HTTPS with DNS resolved-address checks (`WebLookupClient` for Wiktionary/Wikipedia, `LocalSpeechAndTtsClients` for OpenAI/Azure) or explicit loopback HTTP (`127.0.0.1`/`localhost`) for user-configured local neural TTS/ASR servers. Apply `ArchiveSanitizer` to MOBI/DjVu derived HTML and enforce strict byte/count caps in `MobiParser`, `DjvuParser`, and `QuoteCardGenerator`; share rendered PNG quote cards only through a scoped `FileProvider` (`cache-path` limited to `quote_cards/`).
 - **Consequence:** User-initiated lookups and local inference remain functional without weakening cleartext or SSRF protections; malformed or oversized books fail cleanly instead of exhausting memory.
+
+## ADR-009: Cross-Platform Desktop & iOS Shells Sharing the Rust Core
+- **Status:** Accepted (2027-01-01)
+- **Context:** The user asked to make ReaderEX runnable on Linux, macOS, iOS, and Windows using [readest/readest](https://github.com/readest/readest) as a reference. Readest uses Tauri 2 + Next.js + a Rust backend; porting that full web stack would replace the approved Option A Android architecture and require large frontend/native-plugin migration (`AGENTS.md`: never silently replace an existing implementation).
+- **Decision:** Follow Readest's *core-sharing principle* without replacing the Android shell:
+  1. `crates/reader-desktop` — native `eframe`/egui + `rfd` shell for Linux, Windows, and macOS, linked directly against `reader-core`, `stats-core`, and `security-core`.
+  2. `crates/reader-core-ffi` — C ABI `staticlib` (`libreaderex_core_ffi.a`) exporting total, panic-free core functions (progress, spoiler index, reading ETA, SM-2 interval, core version) with a scoped `unsafe_code` exception mirroring ADR-007.
+  3. `apple/ReaderEX` — XcodeGen-generated SwiftUI iOS app (`Info.plist`, bridging header `readerex.h`, `ReaderBridge.swift`) backed by `libreaderex_core_ffi.a`.
+  4. `.github/workflows/multiplatform-rust.yml` builds and packages desktop archives for all three desktop targets plus the iOS arm64 core and SwiftUI simulator `.app`.
+- **Rationale:** Zero web runtime/Node dependency, small native binaries, offline-first by construction, and incremental delivery of the shared Rust core across all four requested desktop/mobile platforms while keeping Android intact.
+- **Consequence:** Desktop/iOS shells initially cover library import, TXT/MD/HTML/FB2 reading, search, themes, typography, and progress/ETA; rich formats (EPUB/PDF/CBZ/MOBI/DjVu), local GGUF inference, TTS, and cloud sync remain Android-only until ported into shared crates.

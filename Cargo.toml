@@ -15,6 +15,24 @@ members = [
     "crates/translation-core",
     "crates/epub-core",
     "crates/stats-core",
+    "crates/reader-desktop",
+    "crates/reader-core-ffi",
+]
+default-members = [
+    "crates/platform-core",
+    "crates/security-core",
+    "crates/database-core",
+    "crates/application-core",
+    "crates/reader-core",
+    "crates/reader-core-jni",
+    "crates/ai-core",
+    "crates/model-manager",
+    "crates/vocabulary-core",
+    "crates/backup-core",
+    "crates/opds-core",
+    "crates/translation-core",
+    "crates/epub-core",
+    "crates/stats-core",
 ]
 
 [workspace.package]
