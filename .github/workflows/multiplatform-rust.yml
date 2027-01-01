@@ -157,6 +157,8 @@ jobs:
           xcodegen generate
           xcodebuild -project ReaderEX.xcodeproj -scheme ReaderEX \
             -sdk iphonesimulator -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             LIBRARY_SEARCH_PATHS="$(cd ../.. && pwd)/target/aarch64-apple-ios-sim/release" \
             CODE_SIGNING_ALLOWED=NO \
             -derivedDataPath "$RUNNER_TEMP/ios-build" build

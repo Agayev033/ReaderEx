@@ -151,8 +151,9 @@ class ReaderExAllFeaturesTest {
       putShort(4096)
       putInt(0)
       put("MOBI".toByteArray(Charsets.US_ASCII))
-      putInt(116)
-      putInt(1200) // UTF-16LE
+      putInt(116) // MOBI header length
+      putInt(2) // MOBI book type
+      putInt(1200) // UTF-16LE text encoding
     }.array()
 
     val headerSize = 78 + 2 * 8

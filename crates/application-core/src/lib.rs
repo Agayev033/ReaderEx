@@ -37,7 +37,7 @@ pub fn max_allowed_spine_index(
 ) -> i64 {
     match mode {
         SpoilerMode::CurrentPosition | SpoilerMode::CurrentChapter => current_chapter.max(0),
-        SpoilerMode::EntireBook => (total_chapters - 1).max(0),
+        SpoilerMode::EntireBook => total_chapters.saturating_sub(1).max(0),
     }
 }
 
