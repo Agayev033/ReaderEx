@@ -958,7 +958,7 @@ impl ReaderApp {
                                     if !self.library.settings.consent_granted.iter().any(|c| c == "wiktionary") {
                                         self.library.settings.consent_granted.push("wiktionary".into());
                                     }
-                                    self.library.record_outbound("wiktionary", "consent", 0, true);
+                                    self.library.record_outbound("wiktionary", "consent", 0, false);
                                     self.save();
                                     self.notify("Wiktionary consent granted", false);
                                 }
