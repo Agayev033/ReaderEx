@@ -299,7 +299,7 @@ struct ReaderScreen: View {
     private func overallProgress(book: ParsedBook) -> Double {
         let total = max(1, book.chapters.count)
         let inner: Float = (total == 1 || chapterIndex >= total - 1) ? 1.0 : 0.0
-        return Double(ReaderBridge.progress(current: Int32(chapterIndex), total: Int32(total), fraction: inner))
+        return Double(ReaderBridge.progress(current: chapterIndex, total: total, fraction: inner))
     }
 
     private func persistProgress() {
@@ -375,6 +375,34 @@ struct ProseTextView: UIViewRepresentable {
     }
 }
 
+// MARK: - CBZ page rendering
+
+struct CBZChapterView: View {
+    @EnvironmentObject private var store: LibraryStore
+    let bookId: String
+    let chapter: ParsedChapter
+
+    var body: some View {
+        if let record = store.state.books.first(where: { $0.id == bookId }) {
+            let url = store.bookURL(record)
+            if let data = try? Data(contentsOf: url), let zip = ZipReader(data: data) {
+                let name = chapter.text.replacingOccurrences(of: "[[IMAGE:]]", with: "")
+                    .replacingOccurrences(of: "[[IMAGE:", with: "").replacingOccurrences(of: "]]", with: "")
+                if let imgData = zip.readData(name), let ui = UIImage(data: imgData) {
+                    Image(uiImage: ui)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text("Unable to render image page \(name)").foregroundColor(.secondary)
+                }
+            } else {
+                Text("Unable to open CBZ").foregroundColor(.secondary)
+            }
+        }
+    }
+}
+
 // MARK: - Reader tools (dictionary, translator, AI, quote, stats)
 
 struct ReaderToolsView: View {
@@ -390,7 +418,7 @@ struct ReaderToolsView: View {
     @State private var translated = ""
     @State private var aiReply = ""
     @State private var aiPrompt = "Summarize the key ideas of this chapter."
-    @State private var busy: Bool?
+    @State private var busy: String?
     @State private var shareItems: [Any] = []
     @State private var showShare = false
 
