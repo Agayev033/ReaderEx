@@ -1,6 +1,6 @@
 # PROJECT_STATUS.md
 
-**Last Updated:** 2027-01-01
+**Last Updated:** 2027-01-02
 **App Name:** `ReaderEX` (`com.aistudio.openreader.vqmkzr` — package ID kept unchanged for install compatibility)  
 **Approved Architecture:** Option A (Rust-first core + UniFFI + native Android Kotlin/Compose shell, `pdfium-render` + Android `PdfRenderer`, `rusqlite`+FTS5+`sqlite-vec`, `llama.cpp`, OpenCode dual-mode); ADR-009 desktop (`eframe`/egui) + iOS (SwiftUI + C ABI staticlib) shells sharing the Rust core
 
@@ -47,5 +47,10 @@
 1. Place compiled `.so` libraries into `app/src/main/jniLibs/arm64-v8a/` so embedded in-app `llama.cpp` runs without an external local server.
 2. Provide user credentials/OAuth Client IDs in Settings / `.env` when using Google Drive, OneDrive, S3/R2, KOReader, or cloud AI/TTS providers.
 3. Image-only scanned DjVu pages without embedded `TXTa` text chunks still require external conversion or `libdjvulibre` native rendering.
-4. Desktop and iOS shells now cover library management, rich-format reading, search, notes, themes, typography, and TTS. Local GGUF AI and cloud sync remain Android-only. The iOS `.ipa` is ad-hoc signed for sideloading/re-signing with a personal Apple ID; App Store distribution still requires an Apple Developer team.
+4. Desktop and iOS shells now cover library management, rich-format reading, search, notes, themes, typography, TTS, bionic reading, LTR/RTL/vertical layout, translator, AI Studio, SM-2 vocabulary with TSV export, reading stats/streaks, OPDS catalogs, Wiktionary dictionary, encrypted local backup, explicit consent gates, and a privacy audit log. Local GGUF inference and native cloud OAuth sync remain Android-only. The iOS `.ipa` is ad-hoc signed for sideloading/re-signing with a personal Apple ID; App Store distribution still requires an Apple Developer team.
 5. Verify Android APK and desktop/iOS binaries on real devices/hosts.
+
+## Cross-Platform Parity Pass (2027-01-02)
+- **Desktop (`crates/reader-desktop`):** Added Warm Editorial Sanctuary helpers (`design.rs`), service integrations (`services.rs`: OPDS XML, DeepL/OpenAI-compatible AI & translation, Wiktionary, WebDAV, KOReader progress sync, Argon2id + AES-256-GCM backup, quote-card PNG, local endpoint guard), and feature screens (`views.rs`: Translator, AI Studio, Vocabulary SM-2 review/export, Stats, Settings/provider consent/privacy audit, OPDS). Applied `font_family` (serif/sans/mono) and `writing_direction` (LTR/RTL) to prose layout, added explicit consent for Wiktionary and OPDS, and added an encrypted backup/restore dialog in the library toolbar. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (18 desktop tests), and `cargo build --workspace --release` pass.
+- **iOS (`apple/ReaderEX`):** Fixed the CI-blocking `compression_decode_buffer` call and `NSData.decompressed` Swift diagnostic in `BookParserSupport.swift`; added `ParityFeatures.swift` (palette, providers, SM-2 vocabulary, translation/chat/session/privacy models, PBKDF2 + AES-256-GCM backup envelope, HTTP client, OPDS XML parser) and `ParityViews.swift` (ToolsView with Translator, AI Studio, Vocabulary, Stats, OPDS, Backup); redesigned `ContentView.swift` with Warm Editorial Sanctuary styling and a Tools entry point; upgraded `ReaderScreen.swift` with attributed prose (font family, bionic reading, alignment, RTL/vertical), automatic reading-time logging, and a Reader Tools sheet (dictionary, chapter translation, AI assistant, quote sharing, reading log); upgraded `SettingsView.swift` with provider management, explicit consent, privacy audit, typography, bionic/direction/alignment, and daily goal. Targets iOS 15.0+ including 15.8.8 and publishes `readerex-ios-arm64-unsigned.ipa`.
+- **CI:** Removed the invalid `if-no-files-found` input from `actions/download-artifact@v8` in `android-apk.yml`.

@@ -35,7 +35,6 @@ struct ToolsView: View {
     }
 
     @ViewBuilder
-    @ViewBuilder
     private func toolView(selection: Int) -> some View {
         switch selection {
         case 0: TranslatorView()

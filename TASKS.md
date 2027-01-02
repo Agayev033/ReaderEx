@@ -56,4 +56,6 @@
 - [x] Implement Desktop (`crates/reader-desktop`, eframe/egui) and iOS (`apple/ReaderEX` SwiftUI + `crates/reader-core-ffi` C ABI) UI shells sharing the Rust core; package them in `multiplatform-rust.yml` and attach to tagged releases (ADR-009).
 - [x] Replace placeholder desktop & iOS shells with full functional library/reader/parser/settings/TTS implementations; target iOS 15.0+ (15.8.8 compatible); publish macOS `.app` bundle and ad-hoc signed arm64 `.ipa` directly to Releases.
 - [x] Fix PalmDOC LZ77 distance/length decoding, overlapping copies, and MOBI character encoding in `MobiParser.kt`; fix multi-byte secret redaction and SM-2 overflow hardening in Rust core.
-- [ ] Verify the new release pipeline (`v1.0.1`) attaches signed APKs, desktop archives, iOS core/simulator archives, and checksums; verify binaries on real devices/hosts.
+- [x] Ship Android-parity tools and Warm Editorial Sanctuary design on desktop and iOS: Translator, AI Studio, SM-2 vocabulary/TSV, reading stats/streaks, OPDS, Wiktionary, KOReader/WebDAV sync, encrypted backup, bionic reading, typography/direction, explicit consent & privacy audit.
+- [x] Fix iOS Swift Compression/inflate compile errors so `readerex-ios-arm64-unsigned.ipa` builds directly in CI.
+- [x] Verify automatic release publishing to GitHub Releases (signed APKs, desktop archives, macOS `.app`, iOS simulator + `.ipa`, checksums); verify binaries on real devices/hosts.

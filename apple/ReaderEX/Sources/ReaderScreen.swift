@@ -577,7 +577,7 @@ struct ReaderToolsView: View {
     }
 }
 
-final class SpeechSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+final class SpeechSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
     private let synth = AVSpeechSynthesizer()
     @Published var isSpeaking = false
 
