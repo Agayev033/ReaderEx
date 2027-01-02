@@ -95,6 +95,17 @@ struct SettingsView: View {
                     .foregroundColor(ReaderPalette.forest)
             }
 
+            Section(header: Text("External Data · Explicit Consent"), footer: Text("Blocked features make no network requests.")) {
+                Toggle("Wiktionary dictionary", isOn: Binding(
+                    get: { store.hasConsent("wiktionary") },
+                    set: { $0 ? store.grantConsent("wiktionary") : store.revokeConsent("wiktionary") }
+                ))
+                Toggle("OPDS catalogs", isOn: Binding(
+                    get: { store.hasConsent("opds") },
+                    set: { $0 ? store.grantConsent("opds") : store.revokeConsent("opds") }
+                ))
+            }
+
             Section(header: Text("Privacy Audit"), footer: Text("Every outbound network request is recorded locally.")) {
                 if store.state.privacyEvents.isEmpty {
                     Text("No outbound requests yet.").font(.footnote).foregroundColor(ReaderPalette.muted)

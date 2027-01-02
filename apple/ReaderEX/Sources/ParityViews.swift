@@ -418,6 +418,11 @@ struct VocabularyView: View {
                     Button("Look up Wiktionary") {
                         let term = word.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !term.isEmpty else { return }
+                        guard store.hasConsent("wiktionary") else {
+                            store.notify("Grant Wiktionary consent in Settings first.", error: true)
+                            return
+                        }
+                        store.recordOutbound(provider: "wiktionary", task: "dictionary", bytesSent: term.utf8.count)
                         ReaderHTTP.wiktionary(word: term, language: "en") { result in
                             DispatchQueue.main.async {
                                 switch result {
@@ -527,6 +532,19 @@ struct OpdsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("OPDS CATALOGS").font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
                 Text("Discover and download books").font(.title3).weight(.bold).foregroundColor(ReaderPalette.ink)
+                if !store.hasConsent("opds") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Explicit consent required").font(.subheadline).weight(.bold).foregroundColor(ReaderPalette.terracotta)
+                        Text("Browsing OPDS catalogs and downloading books sends requests to external catalog servers.")
+                            .font(.caption).foregroundColor(ReaderPalette.muted)
+                        Button("I consent to external OPDS catalogs") { store.grantConsent("opds") }
+                            .font(.caption).foregroundColor(ReaderPalette.forest)
+                            .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(10)
+                    .background(ReaderPalette.ivory)
+                    .cornerRadius(10)
+                }
                 HStack {
                     TextField("https://.../opds", text: $url)
                         .textFieldStyle(RoundedBorderTextFieldStyle())
@@ -571,7 +589,14 @@ struct OpdsView: View {
     }
 
     private func catalogChip(_ name: String, _ link: String) -> some View {
-        Button(name) { url = link; loadFeed() }
+        Button(name) {
+            guard store.hasConsent("opds") else {
+                store.notify("Grant OPDS consent first.", error: true)
+                return
+            }
+            url = link
+            loadFeed()
+        }
             .font(.caption).padding(.horizontal, 10).padding(.vertical, 6)
             .background(ReaderPalette.ivory).foregroundColor(ReaderPalette.forest).cornerRadius(8)
     }
@@ -579,6 +604,11 @@ struct OpdsView: View {
     private func loadFeed() {
         let clean = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
+        guard store.hasConsent("opds") else {
+            store.notify("Grant OPDS consent first.", error: true)
+            return
+        }
+        store.recordOutbound(provider: "opds", task: "catalog", bytesSent: clean.utf8.count)
         busy = true
         ReaderHTTP.get(clean) { result in
             DispatchQueue.main.async {
@@ -594,6 +624,11 @@ struct OpdsView: View {
     }
 
     private func downloadBook(_ link: String, title: String, format: String) {
+        guard store.hasConsent("opds") else {
+            store.notify("Grant OPDS consent first.", error: true)
+            return
+        }
+        store.recordOutbound(provider: "opds", task: "download", bytesSent: link.utf8.count)
         ReaderHTTP.get(link) { result in
             DispatchQueue.main.async {
                 switch result {

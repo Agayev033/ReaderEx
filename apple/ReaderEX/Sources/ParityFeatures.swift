@@ -127,6 +127,22 @@ extension LibraryStore {
         ]
     }
 
+    func hasConsent(_ id: String) -> Bool {
+        state.consentGranted.contains(id)
+    }
+
+    func grantConsent(_ id: String) {
+        if !state.consentGranted.contains(id) {
+            state.consentGranted.append(id)
+            save()
+        }
+    }
+
+    func revokeConsent(_ id: String) {
+        state.consentGranted.removeAll { $0 == id }
+        save()
+    }
+
     func recordOutbound(provider: String, task: String, bytesSent: Int) {
         state.privacyEvents.insert(PrivacyEvent(provider: provider, task: task, bytesSent: bytesSent), at: 0)
         if state.privacyEvents.count > 300 { state.privacyEvents.removeSubrange(300...) }

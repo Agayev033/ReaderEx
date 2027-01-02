@@ -413,6 +413,13 @@ struct ReaderToolsView: View {
                                 .textFieldStyle(RoundedBorderTextFieldStyle())
                             Button("Look up") { lookup() }.disabled(lookupWord.trimmingCharacters(in: .whitespaces).isEmpty || busyFlag)
                         }
+                        if !store.hasConsent("wiktionary") {
+                            Text("Dictionary queries leave this device (Wikimedia).")
+                                .font(.caption2).foregroundColor(ReaderPalette.terracotta)
+                            Button("Grant Wiktionary consent") { store.grantConsent("wiktionary") }
+                                .font(.caption).foregroundColor(ReaderPalette.forest)
+                                .buttonStyle(PlainButtonStyle())
+                        }
                         if !definition.isEmpty {
                             Text(definition).font(.footnote).foregroundColor(ReaderPalette.ink).padding(.top, 4)
                             HStack {
@@ -514,6 +521,11 @@ struct ReaderToolsView: View {
     private func lookup() {
         let word = lookupWord.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !word.isEmpty else { return }
+        guard store.hasConsent("wiktionary") else {
+            store.notify("Grant Wiktionary dictionary consent in Settings first.", error: true)
+            return
+        }
+        store.recordOutbound(provider: "wiktionary", task: "dictionary", bytesSent: word.utf8.count)
         busy = "Looking up word"
         ReaderHTTP.wiktionary(word: word, language: "en") { result in
             DispatchQueue.main.async {
