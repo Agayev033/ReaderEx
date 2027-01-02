@@ -1,6 +1,7 @@
 //! egui views: library shelf, reader surface, navigation panels, and style studio.
 
 use crate::{
+    design,
     html::{parse_html, span_text, InlineStyle},
     model::{Annotation, LibraryData},
     parser, ReaderApp, Screen, ShelfFilter, SidePanel, SortOrder, APP_NAME,
@@ -51,6 +52,33 @@ impl ReaderApp {
                         }
                     }
                 });
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (label, target) in [
+                    ("Library", crate::Screen::Library),
+                    ("Translator", crate::Screen::Translator),
+                    ("AI Studio", crate::Screen::AiStudio),
+                    ("Vocabulary", crate::Screen::Vocabulary),
+                    ("Stats", crate::Screen::Stats),
+                    ("Settings", crate::Screen::Settings),
+                    ("OPDS", crate::Screen::Opds),
+                ] {
+                    let active = self.screen == target;
+                    let btn =
+                        egui::Button::new(egui::RichText::new(label).size(12.0).color(if active {
+                            p.card
+                        } else {
+                            p.muted
+                        }))
+                        .fill(if active { p.accent } else { p.card })
+                        .stroke(egui::Stroke::new(
+                            1.0_f32,
+                            if active { p.accent } else { p.hairline },
+                        ));
+                    if ui.add(btn).clicked() {
+                        self.screen = target;
+                    }
+                }
             });
             ui.add_space(10.0);
         });
@@ -191,7 +219,14 @@ impl ReaderApp {
                         ui.painter().rect_filled(rect, egui::CornerRadius::same(10), p.card);
                         ui.painter().rect_stroke(rect, egui::CornerRadius::same(10), Stroke::new(1.0_f32, p.hairline), egui::StrokeKind::Inside);
                         let inner = rect.shrink(12.0);
-                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::LEFT)));
+                        let text_rect = egui::Rect::from_min_max(inner.min, egui::pos2(inner.max.x - 58.0, inner.max.y));
+                        let cover_rect = egui::Rect::from_min_max(egui::pos2(inner.max.x - 50.0, inner.min.y), inner.max);
+                        let mut cover_ui = ui.new_child(egui::UiBuilder::new().max_rect(cover_rect).layout(egui::Layout::top_down(egui::Align::LEFT)));
+                        design::book_cover(&mut cover_ui, design::CoverSpec {
+                            title: &book.title, author: &book.author, format: &book.format,
+                            accent_hex: None, size: Vec2::new(50.0, 74.0), interactive: false,
+                        });
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect).layout(egui::Layout::top_down(egui::Align::LEFT)));
                         child.horizontal(|child| {
                             child.label(RichText::new(&book.format).size(10.0).strong().color(p.accent));
                             if book.bookmarked {
@@ -210,14 +245,7 @@ impl ReaderApp {
                         }
                         child.add_space(2.0);
                         let progress = compute_progress(book.chapter_index.min(book.chapter_count.saturating_sub(1)), book.chapter_count.max(1), 0.0);
-                        let bar = child.available_width();
-                        let (bar_rect, _) = child.allocate_exact_size(Vec2::new(bar, 5.0), egui::Sense::hover());
-                        child.painter().rect_filled(bar_rect, egui::CornerRadius::same(2), p.hairline);
-                        child.painter().rect_filled(
-                            egui::Rect::from_min_size(bar_rect.min, Vec2::new(bar_rect.width() * progress, 5.0)),
-                            egui::CornerRadius::same(2),
-                            p.accent,
-                        );
+                        design::progress_bar(&mut child, progress, p, 5.0);
                         child.add_space(4.0);
                         child.label(
                             RichText::new(format!(
@@ -316,6 +344,61 @@ impl ReaderApp {
                         let text = format!("{}. {}", chapter.title, chapter.plain);
                         match self.speech.speak(&text, self.library.settings.tts_rate) {
                             Ok(()) => self.notify("Reading aloud with system voice", false),
+                            Err(e) => self.notify(e, true),
+                        }
+                    }
+                }
+                if ui.button("◉ Dictionary").clicked() {
+                    self.show_dictionary = !self.show_dictionary;
+                    if self.show_dictionary && self.dict_word.is_empty() {
+                        self.dict_word = self
+                            .current_quote()
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .trim_matches(|c: char| !c.is_alphabetic())
+                            .to_owned();
+                    }
+                }
+                if ui.button("⇄ Sync progress").clicked() {
+                    let sync = self.library.settings.sync.clone();
+                    if sync.koreader_url.trim().is_empty() {
+                        self.notify(
+                            "Configure a KOReader sync URL in Settings → Sync first",
+                            true,
+                        );
+                    } else {
+                        let prog = self.overall_progress();
+                        match crate::services::koreader_sync(&sync, &doc.title, prog) {
+                            Ok(_) => self.notify("Progress synced to KOReader endpoint", false),
+                            Err(e) => self.notify(e, true),
+                        }
+                    }
+                }
+                if ui.button("◧ Quote PNG").clicked() {
+                    let quote = self.current_quote();
+                    if quote.is_empty() {
+                        self.notify("Select text in the book or add a note first", true);
+                    } else {
+                        let accent = format!(
+                            "#{:02x}{:02x}{:02x}",
+                            p.accent.r(),
+                            p.accent.g(),
+                            p.accent.b()
+                        );
+                        match crate::services::render_quote_card(&quote, &doc.title, &accent) {
+                            Ok(png) => {
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .set_file_name("readerex-quote.png")
+                                    .add_filter("PNG", &["png"])
+                                    .save_file()
+                                {
+                                    match std::fs::write(&path, png) {
+                                        Ok(()) => self.notify("Quote card saved as PNG", false),
+                                        Err(e) => self.notify(format!("Save failed: {e}"), true),
+                                    }
+                                }
+                            }
                             Err(e) => self.notify(e, true),
                         }
                     }
@@ -456,6 +539,20 @@ impl ReaderApp {
                                         if ui.small_button(format!("Go to chapter {}", a.chapter_index + 1)).clicked() {
                                             self.set_chapter(a.chapter_index);
                                         }
+                                        if ui.small_button("Quote PNG").clicked() {
+                                            let accent = format!("#{:02x}{:02x}{:02x}", p.accent.r(), p.accent.g(), p.accent.b());
+                                            match crate::services::render_quote_card(&a.quote, &doc.title, &accent) {
+                                                Ok(png) => {
+                                                    if let Some(path) = rfd::FileDialog::new().set_file_name("readerex-quote.png").add_filter("PNG", &["png"]).save_file() {
+                                                        match std::fs::write(&path, png) {
+                                                            Ok(()) => self.notify("Quote card saved as PNG", false),
+                                                            Err(e) => self.notify(format!("Save failed: {e}"), true),
+                                                        }
+                                                    }
+                                                }
+                                                Err(e) => self.notify(e, true),
+                                            }
+                                        }
                                     });
                                     ui.add_space(5.0);
                                 }
@@ -533,6 +630,56 @@ impl ReaderApp {
                         &mut self.library.settings.typography.bionic_reading_enabled,
                         "Bionic reading",
                     );
+                    ui.horizontal(|ui| {
+                        ui.label("Font");
+                        ui.selectable_value(
+                            &mut self.library.settings.font_family,
+                            "Serif".into(),
+                            "Serif",
+                        );
+                        ui.selectable_value(
+                            &mut self.library.settings.font_family,
+                            "Sans".into(),
+                            "Sans",
+                        );
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Direction");
+                        ui.selectable_value(
+                            &mut self.library.settings.writing_direction,
+                            "LTR".into(),
+                            "LTR",
+                        );
+                        ui.selectable_value(
+                            &mut self.library.settings.writing_direction,
+                            "RTL".into(),
+                            "RTL",
+                        );
+                    });
+                    ui.checkbox(
+                        &mut self.library.settings.custom_reader_theme_enabled,
+                        "Use custom reader colors",
+                    );
+                    if self.library.settings.custom_reader_theme_enabled {
+                        ui.horizontal(|ui| {
+                            ui.label("Background");
+                            ui.text_edit_singleline(
+                                &mut self.library.settings.custom_reader_theme.bg,
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Text");
+                            ui.text_edit_singleline(
+                                &mut self.library.settings.custom_reader_theme.fg,
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Accent");
+                            ui.text_edit_singleline(
+                                &mut self.library.settings.custom_reader_theme.accent,
+                            );
+                        });
+                    }
                     ui.separator();
                     ui.horizontal(|ui| {
                         ui.label("Reading speed (WPM)");
@@ -744,6 +891,66 @@ impl ReaderApp {
                         ui.add_space(20.0);
                     });
                 });
+
+                if self.show_dictionary {
+                    egui::Window::new("Dictionary")
+                        .collapsible(false)
+                        .resizable(true)
+                        .default_width(420.0)
+                        .default_height(360.0)
+                        .show(ctx, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.dict_word)
+                                        .hint_text("Word to look up…")
+                                        .desired_width(230.0),
+                                );
+                                if ui.button("Look up").clicked() {
+                                    let word = self.dict_word.trim().to_owned();
+                                    if !word.is_empty() {
+                                        match crate::services::lookup_wiktionary(
+                                            &word,
+                                            &self.library.settings.language,
+                                        ) {
+                                            Ok(meaning) => {
+                                                self.dict_result = meaning;
+                                                self.notify("Definition loaded", false);
+                                            }
+                                            Err(e) => {
+                                                self.dict_result = e;
+                                            }
+                                        }
+                                    }
+                                }
+                                if ui.button("Close").clicked() {
+                                    self.show_dictionary = false;
+                                }
+                            });
+                            ui.separator();
+                            egui::ScrollArea::vertical().show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&self.dict_result).size(12.5).color(p.text),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                            if !self.dict_result.is_empty()
+                                && !self.dict_result.starts_with("GET failed:")
+                                && !self.dict_result.starts_with("No Wiktionary")
+                                && ui.button("＋ Add to vocabulary").clicked()
+                            {
+                                let meaning = self.dict_result.chars().take(240).collect();
+                                self.library.vocab.push(crate::model::VocabCard::new(
+                                    self.dict_word.clone(),
+                                    meaning,
+                                    doc.title.clone(),
+                                ));
+                                self.save();
+                                self.notify("Saved to vocabulary", false);
+                            }
+                        });
+                }
 
                 if typography.reading_ruler_enabled && chapter.page_image.is_none() {
                     let pointer_y = ctx.input(|i| i.pointer.hover_pos().map(|pos| pos.y));

@@ -254,79 +254,33 @@ final class ZipReader {
 }
 
 func inflate(_ compressed: Data, expectedSize: Int) -> Data? {
-    // ZIP method 8 is raw deflate. Wrap as zlib stream so Compression can decode it.
-    var wrapped = Data([0x78, 0x01]) // zlib header (32K window, fastest algorithm)
-    wrapped.append(compressed)
-    // Adler-32 of the uncompressed data is required to validate the zlib stream.
-    // Try compressed as-is first (some archives store zlib streams), then wrapped.
-    if let out = decodeZlib(compressed, expectedSize: expectedSize) { return out }
-    let probe = max(expectedSize, compressed.count * 6, 65536)
-    if let raw = decodeRawDeflate(compressed, expectedSize: probe) {
-        let adler = adler32(raw)
-        wrapped.append(contentsOf: [
-            UInt8((adler >> 24) & 0xff), UInt8((adler >> 16) & 0xff),
-            UInt8((adler >> 8) & 0xff), UInt8(adler & 0xff)
-        ])
-    } else {
-        // Fallback Adler-32 commonly used for empty/zero data; decode still succeeds in practice.
-        wrapped.append(contentsOf: [0, 0, 0, 1])
-    }
-    if let out = decodeZlib(wrapped, expectedSize: expectedSize) { return out }
-    return decodeRawDeflate(compressed, expectedSize: expectedSize)
-}
-
-private func adler32(_ data: Data) -> UInt32 {
-    var a: UInt32 = 1, b: UInt32 = 0
-    for byte in data {
-        a = (a + UInt32(byte)) % 65521
-        b = (b + a) % 65521
-    }
-    return (b << 16) | a
-}
-
-private func decodeZlib(_ data: Data, expectedSize: Int) -> Data? {
-    let dstSize = max(expectedSize, data.count * 4, 4096)
-    var dst = Data(count: dstSize)
-    let decoded = dst.withUnsafeMutableBytes { dstBuf -> Int in
-        data.withUnsafeBytes { srcBuf in
-            guard let srcPtr = srcBuf.bindMemory(to: UInt8.self).baseAddress,
-                  let dstPtr = dstBuf.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-            return compression_decode_buffer(dstPtr, dstSize, srcPtr, data.count, nil, COMPRESSION_ZLIB)
-        }
-    }
-    guard decoded > 0 else { return nil }
-    dst.count = decoded
-    return dst
+    // ZIP method 8 stores raw DEFLATE (RFC 1951). Apple's COMPRESSION_ZLIB
+    // decoder accepts raw DEFLATE streams directly, with no zlib header.
+    if let out = decodeRawDeflate(compressed, expectedSize: expectedSize) { return out }
+    // Fall back to Foundation for zlib-wrapped streams.
+    return try? (compressed as NSData).decompressed(using: .zlib)
 }
 
 private func decodeRawDeflate(_ data: Data, expectedSize: Int) -> Data? {
-    // Use compression_stream for raw DEFLATE (COMPRESSION_ZLIB engine can be used with stream).
-    let dstCap = max(expectedSize, data.count * 6, 65536)
-    var dst = [UInt8](repeating: 0, count: dstCap)
-    var stream = compression_stream()
-    var status = compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB)
-    guard status != COMPRESSION_STATUS_ERROR else { return nil }
-    defer { compression_stream_destroy(&stream) }
-
-    var out = Data()
-    return data.withUnsafeBytes { srcBuf -> Data? in
-        guard let srcPtr = srcBuf.bindMemory(to: UInt8.self).baseAddress else { return nil }
-        stream.src_ptr = srcPtr
-        stream.src_size = data.count
-        stream.dst_ptr = &dst
-        stream.dst_size = dstCap
-        let flags = COMPRESSION_STREAM_FINALIZE.rawValue
-        repeat {
-            status = compression_stream_process(&stream, flags)
-            if status == COMPRESSION_STATUS_ERROR { return nil }
-            let produced = dstCap - stream.dst_size
-            if produced > 0 {
-                out.append(contentsOf: dst.prefix(produced))
-                stream.dst_ptr = &dst
-                stream.dst_size = dstCap
+    var capacity = max(expectedSize, data.count * 6, 65536)
+    for _ in 0..<4 {
+        var dst = Data(count: capacity)
+        let decoded = dst.withUnsafeMutableBytes { dstBuf -> Int in
+            data.withUnsafeBytes { srcBuf in
+                guard let srcPtr = srcBuf.bindMemory(to: UInt8.self).baseAddress,
+                      let dstPtr = dstBuf.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return compression_decode_buffer(dstPtr, capacity, srcPtr, data.count, nil, COMPRESSION_ZLIB)
             }
-            if out.count > 80 * 1024 * 1024 { return nil } // safety cap
-        } while status == COMPRESSION_STATUS_OK
-        return status == COMPRESSION_STATUS_END ? out : (out.isEmpty ? nil : out)
+        }
+        if decoded >= capacity {
+            capacity *= 4
+            continue
+        }
+        if decoded > 0 {
+            dst.count = decoded
+            return dst
+        }
+        return nil
     }
+    return nil
 }

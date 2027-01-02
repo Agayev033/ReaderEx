@@ -235,8 +235,8 @@ struct ReaderScreen: View {
 
     private func overallProgress(book: ParsedBook) -> Double {
         let total = max(1, book.chapters.count)
-        let frac = total <= 1 ? 1.0 : Double(chapterIndex) / Double(total - 1)
-        return Double(ReaderBridge.progress(current: Int32(chapterIndex), total: Int32(total), fraction: Float(frac)))
+        let inner: Float = (total == 1 || chapterIndex >= total - 1) ? 1.0 : 0.0
+        return Double(ReaderBridge.progress(current: Int32(chapterIndex), total: Int32(total), fraction: inner))
     }
 
     private func persistProgress() {

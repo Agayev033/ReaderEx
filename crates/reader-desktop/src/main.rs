@@ -1,10 +1,13 @@
 //! ReaderEX desktop shell — full-featured cross-platform reader built on the shared Rust core.
 
+mod design;
 mod html;
 mod model;
 mod parser;
+mod services;
 mod tts;
 mod ui;
+mod views;
 
 use eframe::egui;
 use egui::{Color32, RichText, Stroke, TextureHandle, Vec2};
@@ -37,8 +40,7 @@ fn main() -> eframe::Result<()> {
 }
 
 fn configure_fonts(ctx: &egui::Context) {
-    // egui's embedded Ubuntu/Noto fallback fonts guarantee consistent rendering across
-    // Linux, macOS, Windows, and iOS without shipping platform-specific font files.
+    design::configure_fonts(ctx);
     ctx.set_pixels_per_point(1.0);
 }
 
@@ -126,6 +128,12 @@ fn hex(rgb: u32) -> Color32 {
 enum Screen {
     Library,
     Reader,
+    Translator,
+    AiStudio,
+    Vocabulary,
+    Stats,
+    Settings,
+    Opds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +191,22 @@ struct ReaderApp {
     content_height: f32,
     viewport_height: f32,
     pending_scroll: Option<f32>,
+    opds_url: String,
+    opds_entries: Vec<services::OpdsEntry>,
+    translator_input: String,
+    translator_output: String,
+    source_lang: String,
+    target_lang: String,
+    translator_provider: String,
+    chat_input: String,
+    ai_provider: String,
+    vocab_query: String,
+    vocab_tab: usize,
+    show_dictionary: bool,
+    dict_word: String,
+    dict_result: String,
+    review_index: usize,
+    review_show_answer: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -221,11 +245,41 @@ impl ReaderApp {
             content_height: 0.0,
             viewport_height: 0.0,
             pending_scroll: None,
+            opds_url: "https://www.gutenberg.org/ebooks/search.opds/?query=*".into(),
+            opds_entries: Vec::new(),
+            translator_input: String::new(),
+            translator_output: String::new(),
+            source_lang: "auto".into(),
+            target_lang: "en".into(),
+            translator_provider: "deepl".into(),
+            chat_input: String::new(),
+            ai_provider: "ollama-local".into(),
+            vocab_query: String::new(),
+            vocab_tab: 0,
+            show_dictionary: false,
+            dict_word: String::new(),
+            dict_result: String::new(),
+            review_index: 0,
+            review_show_answer: false,
         }
     }
 
     fn palette(&self) -> Palette {
-        Palette::from_theme(self.library.settings.typography.theme)
+        let mut p = Palette::from_theme(self.library.settings.typography.theme);
+        if self.library.settings.custom_reader_theme_enabled {
+            let (bg, fg, accent) =
+                services::theme_custom_rgb(&self.library.settings.custom_reader_theme);
+            p.bg = Color32::from_rgb(bg.0, bg.1, bg.2);
+            p.text = Color32::from_rgb(fg.0, fg.1, fg.2);
+            p.accent = Color32::from_rgb(accent.0, accent.1, accent.2);
+            p.card = p.bg;
+            p.surface = Color32::from_rgb(
+                bg.0.saturating_sub(6),
+                bg.1.saturating_sub(6),
+                bg.2.saturating_sub(6),
+            );
+        }
+        p
     }
 
     fn notify(&mut self, message: impl Into<String>, is_error: bool) {
@@ -323,6 +377,43 @@ impl ReaderApp {
         self.library.books.insert(0, record);
         self.save();
         true
+    }
+
+    fn import_bytes(&mut self, name: &str, bytes: &[u8]) -> bool {
+        let ext = name
+            .rsplit('.')
+            .next()
+            .unwrap_or("txt")
+            .to_ascii_lowercase();
+        let safe: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ' || c == '.' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let tmp =
+            std::env::temp_dir().join(format!("readerex-import-{}-{}", model::now_ms(), safe));
+        if let Err(e) = fs::write(&tmp, bytes) {
+            self.notify(format!("Failed to save download: {e}"), true);
+            return false;
+        }
+        let ok = self.import_file(&tmp);
+        let _ = fs::remove_file(&tmp);
+        // fix extension if needed
+        if ok {
+            // ensure format recorded uses actual ext
+            if let Some(last) = self.library.books.first_mut() {
+                if last.format == "TXT" && ext != "txt" {
+                    last.format = ext.to_uppercase();
+                    let _ = self.library.save();
+                }
+            }
+        }
+        ok
     }
 
     fn import_dialog(&mut self) {
@@ -575,6 +666,12 @@ impl eframe::App for ReaderApp {
         match self.screen {
             Screen::Library => self.draw_library(ctx),
             Screen::Reader => self.draw_reader(ctx),
+            Screen::Translator => self.draw_translator(ctx),
+            Screen::AiStudio => self.draw_ai_studio(ctx),
+            Screen::Vocabulary => self.draw_vocabulary(ctx),
+            Screen::Stats => self.draw_stats(ctx),
+            Screen::Settings => self.draw_settings(ctx),
+            Screen::Opds => self.draw_opds(ctx),
         }
         self.draw_overlays(ctx);
     }
