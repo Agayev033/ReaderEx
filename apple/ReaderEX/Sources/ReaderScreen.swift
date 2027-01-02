@@ -404,8 +404,8 @@ struct ReaderToolsView: View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("READER TOOLS").font(.caption).bold().foregroundColor(ReaderPalette.terracotta)
-                    Text(chapterTitle).font(.title3).bold().foregroundColor(ReaderPalette.ink)
+                    Text("READER TOOLS").font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
+                    Text(chapterTitle).font(.title3).weight(.bold).foregroundColor(ReaderPalette.ink)
 
                     toolCard("Dictionary", icon: "book") {
                         HStack {
@@ -433,7 +433,7 @@ struct ReaderToolsView: View {
                         HStack {
                             Button("Translate excerpt") { translateExcerpt() }
                                 .disabled(busyFlag || excerpt.isEmpty)
-                                .font(.caption).bold().padding(.horizontal, 12).padding(.vertical, 6)
+                                .font(.caption).weight(.bold).padding(.horizontal, 12).padding(.vertical, 6)
                                 .background(ReaderPalette.forest).foregroundColor(.white).cornerRadius(8)
                             if let p = selectedAiProvider, !p.isLocal && !store.state.consentGranted.contains(p.id) {
                                 Button("Grant consent for \(p.label)") {
@@ -455,7 +455,7 @@ struct ReaderToolsView: View {
                             .textFieldStyle(RoundedBorderTextFieldStyle())
                         Button("Ask \(selectedAiProvider?.label ?? "AI")") { askAI() }
                             .disabled(busyFlag || excerpt.isEmpty)
-                            .font(.caption).bold().padding(.horizontal, 12).padding(.vertical, 6)
+                            .font(.caption).weight(.bold).padding(.horizontal, 12).padding(.vertical, 6)
                             .background(ReaderPalette.terracotta).foregroundColor(.white).cornerRadius(8)
                         if !aiReply.isEmpty {
                             Text(aiReply).font(.footnote).foregroundColor(ReaderPalette.ink)
@@ -500,7 +500,7 @@ struct ReaderToolsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: icon).foregroundColor(ReaderPalette.forest)
-                Text(title.uppercased()).font(.caption).bold().foregroundColor(ReaderPalette.terracotta)
+                Text(title.uppercased()).font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
             }
             content()
         }

@@ -69,7 +69,7 @@ struct SettingsView: View {
                             ))
                             Spacer()
                             Text(provider.isLocal ? "LOCAL" : "REMOTE")
-                                .font(.caption2).bold()
+                                .font(.caption2).weight(.bold)
                                 .foregroundColor(provider.isLocal ? ReaderPalette.forest : ReaderPalette.terracotta)
                         }
                         Text(provider.endpoint).font(.caption2).foregroundColor(ReaderPalette.muted)

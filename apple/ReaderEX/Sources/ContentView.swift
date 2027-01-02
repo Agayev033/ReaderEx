@@ -116,7 +116,7 @@ struct ContentView: View {
                         .padding(.horizontal)
                     Button(action: { importing = true }) {
                         Label("Import a book", systemImage: "plus")
-                            .font(.subheadline).bold()
+                            .font(.subheadline.weight(.bold))
                             .padding(.horizontal, 18).padding(.vertical, 10)
                     }
                     .background(ReaderPalette.forest)
@@ -174,7 +174,7 @@ struct ContentView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("A QUIET PLACE TO READ")
-                    .font(.caption2).bold()
+                    .font(.caption2).weight(.bold)
                     .tracking(1.4)
                     .foregroundColor(ReaderPalette.terracotta)
                 Text("\(store.state.books.count) books · \(store.readingStreak()) day streak")
@@ -187,7 +187,7 @@ struct ContentView: View {
                     Image(systemName: "sparkles")
                     Text("Tools")
                 }
-                .font(.caption).bold()
+                .font(.caption.weight(.bold))
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(ReaderPalette.forest)
                 .foregroundColor(.white)
@@ -201,7 +201,7 @@ struct ContentView: View {
     private var welcomeView: some View {
         VStack(spacing: 14) {
             Image(systemName: "book.closed").font(.system(size: 52)).foregroundColor(ReaderPalette.forest)
-            Text("ReaderEX").font(.title2).bold().foregroundColor(ReaderPalette.ink)
+            Text("ReaderEX").font(.title2).weight(.bold).foregroundColor(ReaderPalette.ink)
             Text("Rust core v\(ReaderBridge.coreVersion)")
                 .font(.footnote)
                 .foregroundColor(ReaderPalette.muted)
@@ -249,7 +249,7 @@ struct BookRow: View {
                     .fill(formats[book.format.uppercased()] ?? ReaderPalette.forest)
                 VStack(spacing: 2) {
                     Text(String(book.format.prefix(4)).uppercased())
-                        .font(.caption2).bold().foregroundColor(.white)
+                        .font(.caption2).weight(.bold).foregroundColor(.white)
                     Rectangle().fill(Color.white.opacity(0.35)).frame(width: 20, height: 1)
                 }
             }
@@ -273,7 +273,7 @@ struct BookRow: View {
                             .font(.caption).foregroundColor(ReaderPalette.muted)
                     }
                     Spacer()
-                    Text("\(book.progressPercent)%").font(.caption).bold().foregroundColor(ReaderPalette.forest)
+                    Text("\(book.progressPercent)%").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.forest)
                 }
                 ProgressView(value: max(0, min(1, book.progress)))
                     .accentColor(ReaderPalette.terracotta)

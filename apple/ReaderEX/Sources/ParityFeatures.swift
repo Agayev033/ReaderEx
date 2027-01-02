@@ -265,7 +265,7 @@ enum BackupCrypto {
             passphrase.withCString { passPtr in
                 CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), passPtr, passphrase.lengthOfBytes(using: .utf8),
                                      saltPtr.baseAddress!.assumingMemoryBound(to: UInt8.self), salt.count,
-                                     CCPRFAlgorithm(kCCPRFHmacAlgSHA256), 120_000, &key, key.count)
+                                     CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), UInt32(120_000), &key, key.count)
             }
         }
         return SymmetricKey(data: Data(key))

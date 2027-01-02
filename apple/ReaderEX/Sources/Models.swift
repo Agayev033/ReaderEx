@@ -73,7 +73,6 @@ struct ReadingSettings: Codable, Hashable {
     var alignment: TextAlignment {
         switch textAlign {
         case "center": return .center
-        case "justify": return .justified
         default: return .leading
         }
     }
@@ -240,7 +239,7 @@ final class LibraryStore: ObservableObject {
         if let decoded = try? decoder.decode(LibraryState.self, from: data) {
             state = decoded
         }
-        migrateDefaults()
+        migrateProvidersIfNeeded()
     }
 
     func migrateProvidersIfNeeded() {
