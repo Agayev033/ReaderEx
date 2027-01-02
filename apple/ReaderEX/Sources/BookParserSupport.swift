@@ -257,8 +257,12 @@ func inflate(_ compressed: Data, expectedSize: Int) -> Data? {
     // ZIP method 8 stores raw DEFLATE (RFC 1951). Apple's COMPRESSION_ZLIB
     // decoder accepts raw DEFLATE streams directly, with no zlib header.
     if let out = decodeRawDeflate(compressed, expectedSize: expectedSize) { return out }
-    // Fall back to Foundation for zlib-wrapped streams.
-    return try? (compressed as NSData).decompressed(using: .zlib)
+    // Also accept zlib-wrapped streams (2-byte header + 4-byte Adler-32 trailer).
+    if compressed.count > 6 && compressed[0] == 0x78 {
+        let inner = compressed.dropFirst(2).dropLast(4)
+        return decodeRawDeflate(Data(inner), expectedSize: expectedSize)
+    }
+    return nil
 }
 
 private func decodeRawDeflate(_ data: Data, expectedSize: Int) -> Data? {

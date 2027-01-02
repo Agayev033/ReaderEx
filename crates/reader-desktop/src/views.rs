@@ -477,6 +477,18 @@ impl ReaderApp {
                     if let Some(id)=revoke { self.library.settings.consent_granted.retain(|x| x!=&id); }
                     if design::ghost_button(ui, "Grant consent for selected translator provider", p) { let id=self.translator_provider.clone(); if !self.library.settings.consent_granted.iter().any(|x| x==&id) { self.library.settings.consent_granted.push(id); } }
                     if design::ghost_button(ui, "Grant consent for selected AI provider", p) { let id=self.ai_provider.clone(); if !self.library.settings.consent_granted.iter().any(|x| x==&id) { self.library.settings.consent_granted.push(id); } }
+                    ui.horizontal_wrapped(|ui| {
+                        for (key, label) in [("wiktionary", "Wiktionary dictionary"), ("opds", "OPDS catalogs")] {
+                            let granted = self.library.settings.consent_granted.iter().any(|x| x == key);
+                            if ui.selectable_label(granted, format!("{label}: {}", if granted { "allowed" } else { "blocked" })).clicked() {
+                                if granted {
+                                    self.library.settings.consent_granted.retain(|x| x != key);
+                                } else {
+                                    self.library.settings.consent_granted.push(key.into());
+                                }
+                            }
+                        }
+                    });
                     ui.label(RichText::new(format!("Outbound audit entries: {}", self.library.audit_log.len())).size(11.0).color(p.muted));
                     if design::ghost_button(ui,"Clear audit log",p){ self.library.audit_log.clear(); }
                 });
@@ -509,6 +521,14 @@ impl ReaderApp {
         });
     }
 
+    fn opds_consented(&self) -> bool {
+        self.library
+            .settings
+            .consent_granted
+            .iter()
+            .any(|c| c == "opds")
+    }
+
     pub(crate) fn draw_opds(&mut self, ctx: &egui::Context) {
         let p = self.palette();
         egui::TopBottomPanel::top("nav_opds").show(ctx, |ui| {
@@ -523,14 +543,33 @@ impl ReaderApp {
                         .strong()
                         .color(p.text),
                 );
+                if !self.opds_consented() {
+                    design::card(ui, p, p.surface, p.hairline, 10.0, 12.0, |ui| {
+                        ui.label(RichText::new("Explicit consent required").strong().color(p.warm));
+                        ui.label(
+                            RichText::new("Browsing OPDS catalogs and downloading books sends requests to external catalog servers.")
+                                .size(12.0)
+                                .color(p.muted),
+                        );
+                        if design::primary_button(ui, "I consent to external OPDS catalogs", p) {
+                            if !self.library.settings.consent_granted.iter().any(|c| c == "opds") {
+                                self.library.settings.consent_granted.push("opds".into());
+                            }
+                            self.save();
+                            self.notify("OPDS consent granted", false);
+                        }
+                    });
+                    ui.add_space(10.0);
+                }
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.opds_url)
                             .hint_text("https://.../opds")
                             .desired_width(520.0),
                     );
-                    if design::primary_button(ui, "Load catalog", p) {
+                    if design::primary_button(ui, "Load catalog", p) && self.opds_consented() {
                         let url = self.opds_url.trim().to_owned();
+                        self.library.record_outbound("opds", "catalog", url.len() as u64, false);
                         match services::http_get(&url) {
                             Ok(xml) => {
                                 self.opds_entries = services::parse_opds_feed(&xml);
@@ -555,8 +594,9 @@ impl ReaderApp {
                             "https://catalog.feedbooks.com/catalog/public_domain.atom",
                         ),
                     ] {
-                        if design::chip(ui, name, false, p) {
+                        if design::chip(ui, name, false, p) && self.opds_consented() {
                             self.opds_url = url.into();
+                            self.library.record_outbound("opds", "catalog", url.len() as u64, false);
                             match services::http_get(url) {
                                 Ok(xml) => {
                                     self.opds_entries = services::parse_opds_feed(&xml);
@@ -587,7 +627,8 @@ impl ReaderApp {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     if let Some(url) = &entry.download_url {
-                                        if design::primary_button(ui, "Download", p) {
+                                        if design::primary_button(ui, "Download", p) && self.opds_consented() {
+                                            self.library.record_outbound("opds", "download", url.len() as u64, false);
                                             match services::http_get_bytes(url, "", "") {
                                                 Ok(bytes) => {
                                                     let ext = if bytes.starts_with(b"PK") {
@@ -616,8 +657,9 @@ impl ReaderApp {
                                             }
                                         }
                                     } else if let Some(feed) = &entry.feed_url {
-                                        if design::ghost_button(ui, "Open feed", p) {
+                                        if design::ghost_button(ui, "Open feed", p) && self.opds_consented() {
                                             self.opds_url = feed.clone();
+                                            self.library.record_outbound("opds", "catalog", feed.len() as u64, false);
                                             match services::http_get(feed) {
                                                 Ok(xml) => {
                                                     self.opds_entries =

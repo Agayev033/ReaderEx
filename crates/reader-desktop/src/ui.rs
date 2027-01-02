@@ -140,6 +140,9 @@ impl ReaderApp {
                     ui.selectable_value(&mut self.sort, order, label);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("🔒 Encrypted backup…").clicked() {
+                        self.show_encrypted_backup = true;
+                    }
                     if ui.button("Export library JSON").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_file_name("readerex-library.json")
@@ -847,6 +850,13 @@ impl ReaderApp {
                             if let Some(off) = target_offset {
                                 area = area.vertical_scroll_offset(off);
                             }
+                            let prose_font =
+                                crate::design::font_for(&self.library.settings.font_family);
+                            let rtl = self
+                                .library
+                                .settings
+                                .writing_direction
+                                .eq_ignore_ascii_case("RTL");
                             let out = area.show(ui, |ui| {
                                 ui.set_width(center_w);
                                 draw_blocks(
@@ -857,6 +867,8 @@ impl ReaderApp {
                                     line_height,
                                     typography.reading_ruler_enabled,
                                     typography.bionic_reading_enabled,
+                                    prose_font,
+                                    rtl,
                                     self,
                                 );
                             });
@@ -908,16 +920,20 @@ impl ReaderApp {
                                 if ui.button("Look up").clicked() {
                                     let word = self.dict_word.trim().to_owned();
                                     if !word.is_empty() {
-                                        match crate::services::lookup_wiktionary(
-                                            &word,
-                                            &self.library.settings.language,
-                                        ) {
-                                            Ok(meaning) => {
-                                                self.dict_result = meaning;
-                                                self.notify("Definition loaded", false);
-                                            }
-                                            Err(e) => {
-                                                self.dict_result = e;
+                                        if !self.library.settings.consent_granted.iter().any(|c| c == "wiktionary") {
+                                            self.dict_result = "Wiktionary lookup sends the word to Wikimedia. Grant consent below to proceed.".into();
+                                        } else {
+                                            match crate::services::lookup_wiktionary(
+                                                &word,
+                                                &self.library.settings.language,
+                                            ) {
+                                                Ok(meaning) => {
+                                                    self.dict_result = meaning;
+                                                    self.notify("Definition loaded", false);
+                                                }
+                                                Err(e) => {
+                                                    self.dict_result = e;
+                                                }
                                             }
                                         }
                                     }
@@ -926,6 +942,27 @@ impl ReaderApp {
                                     self.show_dictionary = false;
                                 }
                             });
+                            if !self
+                                .library
+                                .settings
+                                .consent_granted
+                                .iter()
+                                .any(|c| c == "wiktionary")
+                            {
+                                ui.label(
+                                    RichText::new("Dictionary queries leave this device (Wikimedia).")
+                                        .size(11.0)
+                                        .color(p.warm),
+                                );
+                                if ui.button("Grant Wiktionary consent").clicked() {
+                                    if !self.library.settings.consent_granted.iter().any(|c| c == "wiktionary") {
+                                        self.library.settings.consent_granted.push("wiktionary".into());
+                                    }
+                                    self.library.record_outbound("wiktionary", "consent", 0, true);
+                                    self.save();
+                                    self.notify("Wiktionary consent granted", false);
+                                }
+                            }
                             ui.separator();
                             egui::ScrollArea::vertical().show(ui, |ui| {
                                 ui.add(
@@ -938,6 +975,7 @@ impl ReaderApp {
                             if !self.dict_result.is_empty()
                                 && !self.dict_result.starts_with("GET failed:")
                                 && !self.dict_result.starts_with("No Wiktionary")
+                                && !self.dict_result.starts_with("Wiktionary lookup sends")
                                 && ui.button("＋ Add to vocabulary").clicked()
                             {
                                 let meaning = self.dict_result.chars().take(240).collect();
@@ -1013,6 +1051,16 @@ fn spans_of(block: &crate::html::Block) -> &[crate::html::Span] {
     }
 }
 
+fn prose_layout<R>(ui: &mut egui::Ui, rtl: bool, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    if rtl {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), f)
+            .inner
+    } else {
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), f)
+            .inner
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_blocks(
     ui: &mut egui::Ui,
@@ -1022,6 +1070,8 @@ fn draw_blocks(
     line_height: f32,
     _ruler: bool,
     bionic: bool,
+    font: egui::FontFamily,
+    rtl: bool,
     app: &mut ReaderApp,
 ) {
     use crate::html::Block;
@@ -1038,15 +1088,37 @@ fn draw_blocks(
                         _ => 1.0,
                     };
                 ui.add_space(10.0);
-                ui.horizontal_wrapped(|ui| {
-                    draw_spans(ui, spans, size, bionic, p.text, p.accent, p, &ctx);
+                prose_layout(ui, rtl, |ui| {
+                    draw_spans(
+                        ui,
+                        spans,
+                        size,
+                        bionic,
+                        p.text,
+                        p.accent,
+                        p,
+                        &ctx,
+                        font.clone(),
+                        rtl,
+                    );
                 });
                 ui.add_space(4.0);
             }
             Block::Paragraph(spans) => {
                 ui.add_space(font_size * (line_height - 1.0) * 0.5);
-                ui.horizontal_wrapped(|ui| {
-                    draw_spans(ui, spans, font_size, bionic, p.text, p.accent, p, &ctx);
+                prose_layout(ui, rtl, |ui| {
+                    draw_spans(
+                        ui,
+                        spans,
+                        font_size,
+                        bionic,
+                        p.text,
+                        p.accent,
+                        p,
+                        &ctx,
+                        font.clone(),
+                        rtl,
+                    );
                 });
             }
             Block::Quote(spans) => {
@@ -1062,15 +1134,18 @@ fn draw_blocks(
                     p.warm,
                 );
                 ui.indent("quote_indent", |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(quote)
-                                .size(font_size)
-                                .color(p.muted)
-                                .italics(),
-                        )
-                        .wrap(),
-                    );
+                    prose_layout(ui, rtl, |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(quote)
+                                    .font(egui::FontId::new(font_size, font.clone()))
+                                    .size(font_size)
+                                    .color(p.muted)
+                                    .italics(),
+                            )
+                            .wrap(),
+                        );
+                    });
                 });
             }
             Block::ListItem {
@@ -1079,9 +1154,20 @@ fn draw_blocks(
                 spans,
             } => {
                 ui.indent(format!("list_{depth}"), |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                    prose_layout(ui, rtl, |ui| {
                         ui.label(RichText::new(if *ordered { "• " } else { "– " }).color(p.accent));
-                        draw_spans(ui, spans, font_size, bionic, p.text, p.accent, p, &ctx);
+                        draw_spans(
+                            ui,
+                            spans,
+                            font_size,
+                            bionic,
+                            p.text,
+                            p.accent,
+                            p,
+                            &ctx,
+                            font.clone(),
+                            rtl,
+                        );
                     });
                 });
             }
@@ -1122,6 +1208,8 @@ fn draw_spans(
     accent: Color32,
     p: crate::Palette,
     ctx: &egui::Context,
+    font: egui::FontFamily,
+    rtl: bool,
 ) {
     for span in spans {
         if let Some(InlineStyle::Link(url)) = span
@@ -1129,21 +1217,25 @@ fn draw_spans(
             .iter()
             .find(|s| matches!(s, InlineStyle::Link(_)))
         {
-            if ui
-                .link(
+            if prose_layout(ui, rtl, |ui| {
+                ui.link(
                     RichText::new(&span.text)
+                        .font(egui::FontId::new(size, font.clone()))
                         .size(size)
                         .color(accent)
                         .underline(),
                 )
                 .clicked()
-                && (url.starts_with("http://") || url.starts_with("https://"))
+            }) && (url.starts_with("http://") || url.starts_with("https://"))
             {
                 let _ = open::that(url);
             }
             continue;
         }
-        let mut rich = RichText::new(&span.text).size(size).color(text_color);
+        let mut rich = RichText::new(&span.text)
+            .font(egui::FontId::new(size, font.clone()))
+            .size(size)
+            .color(text_color);
         let any_style = !span.styles.is_empty();
         for style in &span.styles {
             match style {
@@ -1155,20 +1247,35 @@ fn draw_spans(
             }
         }
         if bionic && !any_style {
-            for word in span.text.split_inclusive(char::is_whitespace) {
-                let chars: Vec<char> = word.chars().collect();
-                let bold_end = chars.len().div_ceil(2).max(1).min(chars.len());
-                let bold: String = chars[..bold_end].iter().collect();
-                let rest: String = chars[bold_end..].iter().collect();
-                if !bold.is_empty() {
-                    ui.label(RichText::new(bold).size(size).strong().color(text_color));
+            prose_layout(ui, rtl, |ui| {
+                for word in span.text.split_inclusive(char::is_whitespace) {
+                    let chars: Vec<char> = word.chars().collect();
+                    let bold_end = chars.len().div_ceil(2).max(1).min(chars.len());
+                    let bold: String = chars[..bold_end].iter().collect();
+                    let rest: String = chars[bold_end..].iter().collect();
+                    if !bold.is_empty() {
+                        ui.label(
+                            RichText::new(bold)
+                                .font(egui::FontId::new(size, font.clone()))
+                                .size(size)
+                                .strong()
+                                .color(text_color),
+                        );
+                    }
+                    if !rest.is_empty() {
+                        ui.label(
+                            RichText::new(rest)
+                                .font(egui::FontId::new(size, font.clone()))
+                                .size(size)
+                                .color(text_color),
+                        );
+                    }
                 }
-                if !rest.is_empty() {
-                    ui.label(RichText::new(rest).size(size).color(text_color));
-                }
-            }
+            });
         } else {
-            ui.label(rich);
+            prose_layout(ui, rtl, |ui| {
+                ui.label(rich);
+            });
         }
     }
     let _ = ctx;

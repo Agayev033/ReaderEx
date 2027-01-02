@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 struct BookRecord: Codable, Identifiable, Hashable {
     var id: String
@@ -34,6 +35,98 @@ struct ReadingSettings: Codable, Hashable {
     var theme: ThemeName = .paper
     var wpm: Int = 220
     var ttsRate: Double = 0.48
+    var fontFamily: String = "serif"
+    var bionicReading: Bool = false
+    var writingDirection: String = "ltr"
+    var textAlign: String = "left"
+
+    enum CodingKeys: String, CodingKey {
+        case fontSize, lineSpacing, margin, theme, wpm, ttsRate
+        case fontFamily, bionicReading, writingDirection, textAlign
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? 19
+        lineSpacing = try c.decodeIfPresent(Double.self, forKey: .lineSpacing) ?? 1.45
+        margin = try c.decodeIfPresent(Double.self, forKey: .margin) ?? 20
+        theme = try c.decodeIfPresent(ThemeName.self, forKey: .theme) ?? .paper
+        wpm = try c.decodeIfPresent(Int.self, forKey: .wpm) ?? 220
+        ttsRate = try c.decodeIfPresent(Double.self, forKey: .ttsRate) ?? 0.48
+        fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily) ?? "serif"
+        bionicReading = try c.decodeIfPresent(Bool.self, forKey: .bionicReading) ?? false
+        writingDirection = try c.decodeIfPresent(String.self, forKey: .writingDirection) ?? "ltr"
+        textAlign = try c.decodeIfPresent(String.self, forKey: .textAlign) ?? "left"
+    }
+
+    func font(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        switch fontFamily {
+        case "mono": return .system(size: size, weight: weight, design: .monospaced)
+        case "rounded": return .system(size: size, weight: weight, design: .rounded)
+        case "sans": return .system(size: size, weight: weight, design: .default)
+        default: return Font.custom("Georgia", size: size).weight(weight)
+        }
+    }
+
+    var alignment: TextAlignment {
+        switch textAlign {
+        case "center": return .center
+        case "justify": return .justified
+        default: return .leading
+        }
+    }
+
+    /// Bolds the leading ~40% of each word to support fast fixation (Bionic Reading).
+    func bionicAttributed(_ text: String, size: CGFloat, color: UIColor) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = size * CGFloat(lineSpacing - 1.0)
+        switch textAlign {
+        case "center": paragraph.alignment = .center
+        case "justify": paragraph.alignment = .justified
+        case "right": paragraph.alignment = .right
+        default: paragraph.alignment = .left
+        }
+        if writingDirection == "rtl" {
+            paragraph.baseWritingDirection = .rightToLeft
+        } else if writingDirection == "ttb" {
+            paragraph.baseWritingDirection = .leftToRight
+        }
+
+        let baseFont: UIFont
+        let boldFont: UIFont
+        switch fontFamily {
+        case "mono":
+            baseFont = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+            boldFont = UIFont.monospacedSystemFont(ofSize: size, weight: .bold)
+        case "rounded":
+            baseFont = UIFont.systemFont(ofSize: size, weight: .regular)
+            boldFont = UIFont.systemFont(ofSize: size, weight: .bold)
+        case "sans":
+            baseFont = UIFont.systemFont(ofSize: size, weight: .regular)
+            boldFont = UIFont.systemFont(ofSize: size, weight: .bold)
+        default:
+            baseFont = UIFont(name: "Georgia", size: size) ?? UIFont.systemFont(ofSize: size)
+            let descriptor = baseFont.fontDescriptor
+            boldFont = UIFont(descriptor: descriptor.withSymbolicTraits(.traitBold) ?? descriptor, size: size)
+        }
+
+        let result = NSMutableAttributedString(string: text, attributes: [
+            .font: baseFont,
+            .foregroundColor: color,
+            .paragraphStyle: paragraph
+        ])
+        guard bionicReading else { return result }
+        let ns = text as NSString
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length), options: [.byWords]) { substring, range, _, _ in
+            guard let word = substring, word.count >= 3 else { return }
+            let prefix = max(1, Int(ceil(Double(word.count) * 0.4)))
+            let boldRange = NSRange(location: range.location, length: min(prefix, range.length))
+            result.addAttribute(.font, value: boldFont, range: boldRange)
+        }
+        return result
+    }
 
     enum ThemeName: String, Codable, CaseIterable, Identifiable {
         case paper, sepia, night, black
@@ -72,6 +165,36 @@ struct LibraryState: Codable {
     var books: [BookRecord] = []
     var annotations: [Annotation] = []
     var settings: ReadingSettings = ReadingSettings()
+    var vocab: [VocabCard] = []
+    var translations: [TranslationRecord] = []
+    var providers: [ProviderConfig] = []
+    var chats: [ChatMessage] = []
+    var sessions: [ReadingSession] = []
+    var privacyEvents: [PrivacyEvent] = []
+    var consentGranted: [String] = []
+    var dailyGoalMinutes: Int = 30
+
+    enum CodingKeys: String, CodingKey {
+        case books, annotations, settings, vocab, translations, providers
+        case chats, sessions, privacyEvents, consentGranted, dailyGoalMinutes
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        books = try c.decodeIfPresent([BookRecord].self, forKey: .books) ?? []
+        annotations = try c.decodeIfPresent([Annotation].self, forKey: .annotations) ?? []
+        settings = try c.decodeIfPresent(ReadingSettings.self, forKey: .settings) ?? ReadingSettings()
+        vocab = try c.decodeIfPresent([VocabCard].self, forKey: .vocab) ?? []
+        translations = try c.decodeIfPresent([TranslationRecord].self, forKey: .translations) ?? []
+        providers = try c.decodeIfPresent([ProviderConfig].self, forKey: .providers) ?? []
+        chats = try c.decodeIfPresent([ChatMessage].self, forKey: .chats) ?? []
+        sessions = try c.decodeIfPresent([ReadingSession].self, forKey: .sessions) ?? []
+        privacyEvents = try c.decodeIfPresent([PrivacyEvent].self, forKey: .privacyEvents) ?? []
+        consentGranted = try c.decodeIfPresent([String].self, forKey: .consentGranted) ?? []
+        dailyGoalMinutes = try c.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes) ?? 30
+    }
 }
 
 final class LibraryStore: ObservableObject {
@@ -117,6 +240,11 @@ final class LibraryStore: ObservableObject {
         if let decoded = try? decoder.decode(LibraryState.self, from: data) {
             state = decoded
         }
+        migrateDefaults()
+    }
+
+    func migrateProvidersIfNeeded() {
+        if state.providers.isEmpty { state.providers = LibraryStore.defaultProviders() }
     }
 
     func save() {

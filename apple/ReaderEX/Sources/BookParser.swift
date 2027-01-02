@@ -285,11 +285,8 @@ enum BookParser {
     static func trimMobiRecord(_ data: Data) -> Data {
         // remove trailing multibyte overlap bytes (simplified)
         guard data.count > 2 else { return data }
-        var end = data.count
-        var flags: UInt = 0
-        var pos = data.count - 1
-        // last bytes may contain extra flags; conservative: trim up to 8 bytes if they look like flags
-        // but don't damage normal text
+        let end = data.count
+        // Conservative: do not trim trailing bytes that may be valid text.
         return data.prefix(end)
     }
 

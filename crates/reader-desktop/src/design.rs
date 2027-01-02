@@ -9,21 +9,87 @@ pub fn prose_font() -> FontFamily {
     FontFamily::Name(Arc::from("Reader Serif"))
 }
 
+pub fn sans_font() -> FontFamily {
+    FontFamily::Name(Arc::from("Reader Sans"))
+}
+
+pub fn font_for(name: &str) -> FontFamily {
+    match name.to_ascii_lowercase().as_str() {
+        "sans" | "sans-serif" | "rounded" => sans_font(),
+        "mono" | "monospace" => FontFamily::Monospace,
+        _ => prose_font(),
+    }
+}
+
 pub fn configure_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    for (i, path) in serif_candidates().iter().enumerate() {
+    install_family(&mut fonts, "Reader Serif", &serif_candidates());
+    install_family(&mut fonts, "Reader Sans", &sans_candidates());
+    ctx.set_fonts(fonts);
+}
+
+fn install_family(fonts: &mut egui::FontDefinitions, family: &str, candidates: &[String]) {
+    for (i, path) in candidates.iter().enumerate() {
         if let Ok(bytes) = std::fs::read(path) {
-            let key = format!("readerex-serif-{i}");
+            let key = format!("{}-{i}", family.to_ascii_lowercase().replace(' ', "-"));
             fonts
                 .font_data
                 .insert(key.clone(), Arc::new(egui::FontData::from_owned(bytes)));
             fonts
                 .families
-                .insert(FontFamily::Name(Arc::from("Reader Serif")), vec![key]);
+                .insert(FontFamily::Name(Arc::from(family)), vec![key]);
             break;
         }
     }
-    ctx.set_fonts(fonts);
+}
+
+fn sans_candidates() -> Vec<String> {
+    #[cfg(target_os = "windows")]
+    {
+        return vec![
+            "C:\\Windows\\Fonts\\segoeui.ttf".into(),
+            "C:\\Windows\\Fonts\\arial.ttf".into(),
+        ];
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return vec![
+            "/System/Library/Fonts/Helvetica.ttc".into(),
+            "/System/Library/Fonts/Avenir.ttc".into(),
+        ];
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let mut out = vec![
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".into(),
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf".into(),
+        ];
+        if let Ok(entries) = std::fs::read_dir("/usr/share/fonts") {
+            for e in entries.flatten() {
+                if let Ok(sub) = std::fs::read_dir(e.path()) {
+                    for f in sub.flatten() {
+                        let p = f.path();
+                        let name = p
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
+                        if (name.contains("sans")
+                            || name.contains("inter")
+                            || name.contains("roboto"))
+                            && matches!(
+                                p.extension().and_then(|e| e.to_str()),
+                                Some("ttf") | Some("otf")
+                            )
+                        {
+                            out.push(p.to_string_lossy().into_owned());
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
 }
 
 fn serif_candidates() -> Vec<String> {

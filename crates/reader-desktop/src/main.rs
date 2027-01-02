@@ -207,6 +207,8 @@ struct ReaderApp {
     dict_result: String,
     review_index: usize,
     review_show_answer: bool,
+    show_encrypted_backup: bool,
+    backup_passphrase: String,
 }
 
 #[derive(Debug, Clone)]
@@ -261,6 +263,8 @@ impl ReaderApp {
             dict_result: String::new(),
             review_index: 0,
             review_show_answer: false,
+            show_encrypted_backup: false,
+            backup_passphrase: String::new(),
         }
     }
 
@@ -855,6 +859,88 @@ impl ReaderApp {
                         }
                     });
                 });
+        }
+        if self.show_encrypted_backup {
+            let mut close = false;
+            let mut export = false;
+            let mut import = false;
+            egui::Window::new("Encrypted library backup")
+                .collapsible(false)
+                .resizable(false)
+                .default_width(460.0)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label("Protect your entire library with Argon2id + AES-256-GCM. Keep your passphrase safe — without it the backup cannot be restored.");
+                    ui.add_space(6.0);
+                    ui.label("Passphrase");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.backup_passphrase)
+                            .password(true)
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        export = ui.button("Export encrypted…").clicked();
+                        import = ui.button("Restore encrypted…").clicked();
+                        close = ui.button("Close").clicked();
+                    });
+                });
+            if export {
+                if self.backup_passphrase.trim().is_empty() {
+                    self.notify("Enter a passphrase first.", true);
+                } else if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("readerex-backup.enc.json")
+                    .add_filter("ReaderEX backup", &["json"])
+                    .save_file()
+                {
+                    let res = serde_json::to_string_pretty(&self.library)
+                        .map_err(|e| e.to_string())
+                        .and_then(|plain| {
+                            services::encrypt_backup(
+                                &plain,
+                                &self.backup_passphrase,
+                                "ReaderEX desktop",
+                            )
+                        })
+                        .and_then(|env| fs::write(&path, env).map_err(|e| e.to_string()));
+                    match res {
+                        Ok(()) => {
+                            self.notify("Encrypted backup saved", false);
+                            self.backup_passphrase.clear();
+                            close = true;
+                        }
+                        Err(e) => self.notify(format!("Backup failed: {e}"), true),
+                    }
+                }
+            }
+            if import {
+                if self.backup_passphrase.trim().is_empty() {
+                    self.notify("Enter a passphrase first.", true);
+                } else if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("ReaderEX backup", &["json"])
+                    .pick_file()
+                {
+                    let res = fs::read_to_string(&path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|raw| services::decrypt_backup(&raw, &self.backup_passphrase))
+                        .and_then(|plain| {
+                            serde_json::from_str::<LibraryData>(&plain).map_err(|e| e.to_string())
+                        });
+                    match res {
+                        Ok(restored) => {
+                            self.library = restored;
+                            let _ = self.library.save();
+                            self.notify("Encrypted library restored", false);
+                            self.backup_passphrase.clear();
+                            close = true;
+                        }
+                        Err(e) => self.notify(format!("Restore failed: {e}"), true),
+                    }
+                }
+            }
+            if close {
+                self.show_encrypted_backup = false;
+            }
         }
     }
 }
