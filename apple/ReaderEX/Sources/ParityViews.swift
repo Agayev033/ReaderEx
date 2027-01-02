@@ -63,8 +63,8 @@ struct TranslatorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("TRANSLATOR").font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
-                Text("Translate passages with explicit consent").font(.title3).weight(.bold).foregroundColor(ReaderPalette.ink)
+                Text("TRANSLATOR").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.terracotta)
+                Text("Translate passages with explicit consent").font(.title3.weight(.bold)).foregroundColor(ReaderPalette.ink)
 
                 GroupBox(label: Text("Settings")) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -94,7 +94,7 @@ struct TranslatorView: View {
 
                 HStack {
                     Button(action: translateNow) {
-                        if busy { ProgressView() } else { Text("Translate").bold() }
+                        if busy { ProgressView() } else { Text("Translate").font(.body.weight(.bold)) }
                     }
                     .buttonStyle(PlainButtonStyle())
                     .padding(.horizontal, 14).padding(.vertical, 8)
@@ -128,7 +128,7 @@ struct TranslatorView: View {
                 }
 
                 Divider()
-                Text("RECENT TRANSLATIONS").font(.caption).weight(.bold).foregroundColor(ReaderPalette.muted)
+                Text("RECENT TRANSLATIONS").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.muted)
                 ForEach(store.state.translations.prefix(15)) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(item.sourceLang) → \(item.targetLang) · \(item.provider)")
@@ -190,8 +190,8 @@ struct AiStudioView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("AI STUDIO").font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
-                Text("Ask about your reading").font(.title3).weight(.bold).foregroundColor(ReaderPalette.ink)
+                Text("AI STUDIO").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.terracotta)
+                Text("Ask about your reading").font(.title3.weight(.bold)).foregroundColor(ReaderPalette.ink)
                 HStack {
                     Picker("Book", selection: $bookId) {
                         Text("Choose a book").tag("")
@@ -215,7 +215,7 @@ struct AiStudioView: View {
                     ForEach(messages) { m in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(m.role == "user" ? "You" : "ReaderEX")
-                                .font(.caption2).weight(.bold).foregroundColor(ReaderPalette.terracotta)
+                                .font(.caption2.weight(.bold)).foregroundColor(ReaderPalette.terracotta)
                             Text(m.content).font(.subheadline).foregroundColor(ReaderPalette.ink)
                         }
                         .padding(10)
@@ -231,7 +231,7 @@ struct AiStudioView: View {
                 TextField("Ask about the book…", text: $prompt)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
                 Button(action: send) {
-                    if busy { ProgressView() } else { Text("Ask").bold() }
+                    if busy { ProgressView() } else { Text("Ask").font(.body.weight(.bold)) }
                 }
                 .disabled(busy || prompt.trimmingCharacters(in: .whitespaces).isEmpty || bookId.isEmpty)
             }
@@ -328,7 +328,7 @@ struct VocabularyView: View {
             Text("\(dueCards.count) cards due").font(.headline).foregroundColor(ReaderPalette.forest)
             if let card = dueCards.first {
                 VStack(spacing: 14) {
-                    Text(card.word).font(.largeTitle).weight(.bold).foregroundColor(ReaderPalette.ink)
+                    Text(card.word).font(.largeTitle.weight(.bold)).foregroundColor(ReaderPalette.ink)
                     Text(card.bookTitle).font(.caption).foregroundColor(ReaderPalette.muted)
                     if showAnswer {
                         Text(card.meaning).font(.body).foregroundColor(ReaderPalette.ink)
@@ -404,7 +404,7 @@ struct VocabularyView: View {
     private var addBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("ADD A WORD").font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
+                Text("ADD A WORD").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.terracotta)
                 TextField("Word", text: $word).textFieldStyle(RoundedBorderTextFieldStyle())
                 TextField("Meaning", text: $meaning).textFieldStyle(RoundedBorderTextFieldStyle())
                 HStack {
@@ -458,8 +458,8 @@ struct StatsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("READING STATS").font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
-                Text("Your reading rhythm").font(.title3).weight(.bold).foregroundColor(ReaderPalette.ink)
+                Text("READING STATS").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.terracotta)
+                Text("Your reading rhythm").font(.title3.weight(.bold)).foregroundColor(ReaderPalette.ink)
                 HStack(spacing: 10) {
                     metric("Streak", "\(store.readingStreak())d")
                     metric("Today", "\(todayMinutes)m")
@@ -467,7 +467,7 @@ struct StatsView: View {
                     metric("Books", "\(store.state.books.count)")
                 }
                 Divider()
-                Text("LAST 7 DAYS").font(.caption).weight(.bold).foregroundColor(ReaderPalette.muted)
+                Text("LAST 7 DAYS").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.muted)
                 let days = lastSevenDays()
                 HStack(alignment: .bottom, spacing: 8) {
                     ForEach(days, id: \.key) { d in
@@ -497,7 +497,7 @@ struct StatsView: View {
 
     private func metric(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.title3).weight(.bold).foregroundColor(ReaderPalette.forest)
+            Text(value).font(.title3.weight(.bold)).foregroundColor(ReaderPalette.forest)
             Text(label).font(.caption2).foregroundColor(ReaderPalette.muted)
         }
         .padding(10)
@@ -530,11 +530,11 @@ struct OpdsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("OPDS CATALOGS").font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
-                Text("Discover and download books").font(.title3).weight(.bold).foregroundColor(ReaderPalette.ink)
+                Text("OPDS CATALOGS").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.terracotta)
+                Text("Discover and download books").font(.title3.weight(.bold)).foregroundColor(ReaderPalette.ink)
                 if !store.hasConsent("opds") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Explicit consent required").font(.subheadline).weight(.bold).foregroundColor(ReaderPalette.terracotta)
+                        Text("Explicit consent required").font(.subheadline.weight(.bold)).foregroundColor(ReaderPalette.terracotta)
                         Text("Browsing OPDS catalogs and downloading books sends requests to external catalog servers.")
                             .font(.caption).foregroundColor(ReaderPalette.muted)
                         Button("I consent to external OPDS catalogs") { store.grantConsent("opds") }
@@ -662,8 +662,8 @@ struct BackupView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("BACKUP & EXPORT").font(.caption).weight(.bold).foregroundColor(ReaderPalette.terracotta)
-                Text("Your library, encrypted").font(.title3).weight(.bold).foregroundColor(ReaderPalette.ink)
+                Text("BACKUP & EXPORT").font(.caption.weight(.bold)).foregroundColor(ReaderPalette.terracotta)
+                Text("Your library, encrypted").font(.title3.weight(.bold)).foregroundColor(ReaderPalette.ink)
                 TextField("Passphrase", text: $passphrase)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
                     .textInputAutocapitalization(.never)

@@ -174,7 +174,7 @@ struct ContentView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("A QUIET PLACE TO READ")
-                    .font(.caption2).weight(.bold)
+                    .font(.caption2.weight(.bold))
                     .tracking(1.4)
                     .foregroundColor(ReaderPalette.terracotta)
                 Text("\(store.state.books.count) books · \(store.readingStreak()) day streak")
@@ -201,7 +201,7 @@ struct ContentView: View {
     private var welcomeView: some View {
         VStack(spacing: 14) {
             Image(systemName: "book.closed").font(.system(size: 52)).foregroundColor(ReaderPalette.forest)
-            Text("ReaderEX").font(.title2).weight(.bold).foregroundColor(ReaderPalette.ink)
+            Text("ReaderEX").font(.title2.weight(.bold)).foregroundColor(ReaderPalette.ink)
             Text("Rust core v\(ReaderBridge.coreVersion)")
                 .font(.footnote)
                 .foregroundColor(ReaderPalette.muted)
@@ -249,7 +249,7 @@ struct BookRow: View {
                     .fill(formats[book.format.uppercased()] ?? ReaderPalette.forest)
                 VStack(spacing: 2) {
                     Text(String(book.format.prefix(4)).uppercased())
-                        .font(.caption2).weight(.bold).foregroundColor(.white)
+                        .font(.caption2.weight(.bold)).foregroundColor(.white)
                     Rectangle().fill(Color.white.opacity(0.35)).frame(width: 20, height: 1)
                 }
             }
